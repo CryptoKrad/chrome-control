@@ -5,10 +5,13 @@
 // refuses a window Chrome treats as hidden, and keeps one window or one tab for one session.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, shownName, ownerStepOf, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE } from "./chrome-control.mjs";
+import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, shownName, ownerStepOf, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE,
+  pageLines, secretOf, SECRET_FIELD, labelled, treeOf, elementsOf, cutOf, answerOf, refusalOf, doneOf, APPS, userDataDirOf, mainOf, ownBrowserOf, browserList,
+  claimsOf, homeOf, envOf, planOf, runSteps, StepRefusal, argsOf, VERSION, EXIT, unmeasured } from "./chrome-control.mjs";
 
 const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
 const tree = [
@@ -66,7 +69,7 @@ test("the name a profile shows in window titles follows Chrome's rule, and profi
   assert.equal(shownName(cache, "Profile 9"), null);
   // two profiles that show the same name: their windows cannot be told apart, so the tool refuses and does not guess
   assert.deepEqual(profileOf({ a: { name: "Work" }, b: { name: "Work" }, c: { name: "Home" } }, "a").twins, ["b"]);
-  assert.match(src, /if \(p\.twins\.length\) throw new Error\(/);
+  assert.match(src, /if \(p\.twins\.length\) throw new CantRun\(/);
   assert.match(src, /\)\)\.filter\(\(w\) => ofProfile\(w\.title, shown, only\)\);/);
 });
 
@@ -144,7 +147,7 @@ test("a tab is closed only by a title on one tab, and only once it is the active
   assert.equal(tabOf(strip, "Overview"), 736);   // not "Overview of reports"
   assert.equal(tabOf(strip, "Notes"), null);   // two tabs of one title: neither is closed
   assert.equal(tabOf(strip, "Mail"), null);
-  assert.match(src, /if \(!\(\/AXWindow "\(\[\^"\]\*\)"\/\.exec\(lines\(\)\[0\]\)\?\.\[1\] \?\? ""\)\.startsWith\(`\$\{a\} - Google Chrome`\)\) \{ console\.log\(`"\$\{a\}" did not become the active tab; nothing closed`\); process\.exit\(1\); \}/);
+  assert.match(src, /if \(!\(\/AXWindow "\(\[\^"\]\*\)"\/\.exec\(lines\(\)\[0\]\)\?\.\[1\] \?\? ""\)\.startsWith\(`\$\{a\}\$\{APP\.title\}`\)\) \{ console\.log\(`"\$\{a\}" did not become the active tab; nothing closed`\); process\.exit\(1\); \}/);
 });
 
 test("a password or passkey prompt is the user's step, and a secret field is never filled", () => {
@@ -154,10 +157,10 @@ test("a password or passkey prompt is the user's step, and a secret field is nev
   assert.match(src, /\(cmd === "fill" \|\| cmd === "type"\) && SECRET_FIELD\.test\(a\)/);
   assert.doesNotMatch(src, /Cookies|Login Data|cpSync|copyFile/);   // nothing is copied from a profile
   // the only Chrome the tool starts is its own, on an empty folder of its own, in the background
-  assert.equal(src.match(/--user-data-dir=/g).length, 3);
+  assert.equal(src.match(/--user-data-dir=/g).length, 2);   // the one the tool starts with, and the one it parses
   assert.match(src, /const dir = path\.join\(BROWSERS, a\);/);
   assert.match(src, /additional_arguments: \[`--user-data-dir=\$\{dir\}`, "--no-first-run", "--no-default-browser-check", FLAG,/);
-  assert.match(src, /p\.args\.includes\(`--user-data-dir=\$\{path\.join\(BROWSERS, browser\)\} `\)/);
+  assert.match(src, /const mine = ownBrowserOf\(procs, path\.join\(BROWSERS, browser\)\);/);
 });
 
 test("open reaches only your own Chrome by pid, as a new tab of the kept window; nothing is put back", () => {
@@ -165,7 +168,7 @@ test("open reaches only your own Chrome by pid, as a new tab of the kept window;
   // Application(<pid>) reached the default Chrome, not the pid it was given
   assert.doesNotMatch(src, /"-na"|--new-window|bring_to_front|activate|invoke_menu|"-a", "Google Chrome"|application id|\bApplication\(/);
   assert.equal(src.match(/launch_app/g).length, 1);   // only `launch`, a new instance on the tool's own folder: your own Chrome is never launched into
-  assert.match(src, /cua\("launch_app", \{ bundle_id: "com\.google\.Chrome", creates_new_application_instance: true,/);
+  assert.match(src, /cua\("launch_app", \{ bundle_id: APP\.bundle, creates_new_application_instance: true,/);
   // the address goes into a new tab's bar, and the bar's own suggestion for it is pressed in the suggestions' window: no
   // key is sent. The list as the lab gave it, 2026-11-14:
   const list = ['- [0] AXWindow [actions=[raise]]', '  - [1] AXWebArea "Omnibox Popup" [actions=[showmenu,scrolltovisible]]', '    - [2] AXList [actions=[showmenu,scrolltovisible]]',
@@ -310,7 +313,7 @@ test("an action prints what it changed, not the page again", () => {
   assert.match(src, /sleep\(cmd === "press" \? 4 : 2\); s = snapshot\(t\); report\(t, was, s\); process\.exit\(0\);/);
   assert.match(src, /const limit = Math\.min\(Number\(b\) \|\| 20, 300\);/);   // wait is bounded
   assert.match(src, /if \(waited >= limit\) \{[^\n]*process\.exit\(4\); \}/);
-  assert.match(USAGE, /exit: 0 done, 1 refused, 2 your step \(password, passkey\), 3 the page is hidden or its tree is old, 4 wait timed out/);
+  assert.match(USAGE, /exit: 0 done, 1 refused by a rule, 2 your step \(password, passkey, secret field\), 3 the page is paused or its tree is old, 4 wait timed out, 5 the tool cannot run here \(setup, permissions, a fault\), 6 a check of `run` failed/);
 });
 
 test("a window fully under other windows of the same Chrome is hidden to Chrome, and nothing is read off or pressed in it", () => {
@@ -355,11 +358,11 @@ test("a window is one session's: a second session is refused it until the first 
   assert.match(src, /process\.on\("exit", leave\)/);
   assert.match(src, /else if \(\["press", "fill", "type", "key", "click", "open", "close-tab"\]\.includes\(cmd\)\) hold\(t\.pid, 30\)/);
   assert.match(src, /if \(other && \(other\.session !== session \|\| other\.cwd !== me\.cwd\)\) \{[^\n]*process\.exit\(1\); \}/);
-  assert.ok(src.includes('const KEPT = session === "default" && !browser ? state : state.replace(/\\.json$/, `${browser && `.browser-${browser}`}${session === "default" ? "" : `.${session}`}.json`);'));   // a kept window is a session's, in one browser
+  assert.ok(src.includes('const KEPT = session === "default" && !where ? state : state.replace(/\\.json$/, `${where}${session === "default" ? "" : `.${session}`}.json`);'));   // a kept window is a session's, in one browser
 });
 
 test("a background key that cua-driver refuses is said, never sent another way", () => {
-  assert.match(src, /if \(r\.effect === "refused" \|\| r\.code\) \{ console\.log\(r\.code === "same_pid_keyboard_ambiguity" \? KEYS\(t\.all\.length\)/);
+  assert.match(src, /if \(no\) \{ console\.log\(no === "same_pid_keyboard_ambiguity" \? KEYS\(t\.all\.length\)/);
   assert.doesNotMatch(src, /delivery_mode|foreground/);   // no key is ever sent by fronting the window
 });
 
@@ -478,7 +481,7 @@ test("a link whose label its own text repeats is one element, and two separate l
 test("a tab session holds the lock from showing its tab to putting it back, and frees the window while it waits", () => {
   assert.match(src, /if \(myTab\) hold\(t\.pid, 60\);/);
   assert.match(src, /let s = myTab \? enter\(\) : snapshot\(t\)/);
-  assert.match(src, /if \(holdsPage\(oneLine\(now\.tree_markdown \?\? ""\), r\.title, r\.url\)\) return snapshot\(t\)/);
+  assert.match(src, /if \(holdsPage\(treeOf\(now\), r\.title, r\.url\)\) return snapshot\(t\)/);
   assert.match(src, /if \(myTab\) \{ leave\(\); sleep\(2\); hold\(t\.pid, 60\); s = enter\(\); \}/);
   assert.match(src, /if \(prev && prev !== tab\) appleEvent\("show", pid, win, prev\)/);
   assert.match(src, /has tabs of session \$\{c\.session\}/, "a session without a tab is refused a window that has other sessions' tabs");
@@ -486,4 +489,386 @@ test("a tab session holds the lock from showing its tab to putting it back, and 
   assert.match(src, /const box = !own \|\| titleOf\(s\) === "New Tab" \? searchBoxOf/, "a kept tab's own form field never receives the address");
   assert.ok(src.indexOf('shown = { pid: t.pid, win: win.id, prev: win.active, tab: null }') < src.indexOf('element_index: add'), "the previous tab is due back before the click");
   assert.ok(src.indexOf('claim(CLAIMS, `${t.pid}-tab-${now[0].id}`') < src.indexOf('letGo();   // the old claim goes only once the new one holds'), "a refused claim keeps the old one");
+});
+
+// ---- 0.5.0: the page scope, the answers of cua-driver, exit 5, run, the browser table, and command paths run whole ----
+
+// A fake machine for the command paths: cua-driver, ps, lsappinfo, osascript and open as small shell scripts first on
+// PATH. They answer from files and log every driver call, so a test runs the real `main`, with its exits, and sees what
+// reached the driver. The real cua-driver is never on that PATH, so no test reaches a browser.
+const TOOL = new URL("./chrome-control.mjs", import.meta.url).pathname;
+function machine(t, make) {
+  const dir = mkdtempSync(path.join(tmpdir(), "cc-machine-")), bin = path.join(dir, "bin"), home = path.join(dir, "home"), cwd = path.join(dir, "cwd"), ans = path.join(dir, "answers");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const d of [bin, cwd, ans]) mkdirSync(d, { recursive: true });
+  const sh = (name, body) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  sh("cua-driver", `[ "$1" = "--version" ] && { cat "${dir}/version" 2>/dev/null || echo "cua-driver 0.24.0"; exit 0; }
+[ "$1" = "call" ] || exit 0
+printf '%s\\t%s\\t%s\\n' "$2" "$3" "$(env | cut -d= -f1 | tr '\\n' ',')" >> "${dir}/calls.log"
+if [ -f "${ans}/$2" ]; then cat "${ans}/$2"; else echo '{}'; fi
+if [ -f "${ans}/$2.exit" ]; then exit "$(cat "${ans}/$2.exit")"; fi
+exit 0`);
+  sh("ps", `cat "${dir}/procs" 2>/dev/null`);
+  sh("lsappinfo", `[ "$1" = "front" ] && echo "ASN:0x0-0x1:" || echo '"pid"=1 "LSDisplayName"="Terminal"'`);
+  sh("osascript", `printf 'osascript\\t{}\\t\\n' >> "${dir}/calls.log"; cat "${dir}/osascript" 2>/dev/null || echo "[]"`);
+  sh("open", "exit 0");
+  const set = (sc) => {
+    if (sc.procs) writeFileSync(path.join(dir, "procs"), sc.procs.map((p) => `${p.pid} ${p.args}`).join("\n") + "\n");
+    for (const [tool, a] of Object.entries(sc.answers ?? {})) writeFileSync(path.join(ans, tool), typeof a === "string" ? `${a}\n` : JSON.stringify(a));
+    if (sc.env) writeFileSync(path.join(cwd, ".env"), sc.env);
+  };
+  set(make(home));
+  const run = (args, env = {}) => { const r = spawnSync(process.execPath, [TOOL, ...args], { cwd, encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, CHROME_CONTROL_HOME: home, CHROME_CONTROL_PACE: "0", ...env } }); return { code: r.status, out: `${r.stdout}${r.stderr}` }; };
+  const calls = () => (existsSync(path.join(dir, "calls.log")) ? readFileSync(path.join(dir, "calls.log"), "utf8").trim().split("\n").filter(Boolean).map((l) => { const [tool, args, env] = l.split("\t"); return { tool, args: JSON.parse(args || "{}"), env: env.split(",") }; }) : []);
+  const acts = () => calls().filter((c) => ["click", "set_value", "type_text", "press_key", "launch_app"].includes(c.tool));
+  return { run, calls, acts, set, dir, bin, home, cwd };
+}
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+/** A browser of the tool's own, "lab", with one window whose page holds `body` (lines under the web area). */
+const lab1 = (body, { extra = [], elements } = {}) => (home) => ({
+  procs: [{ pid: 4242, args: `${CHROME} --user-data-dir=${home}/browsers/lab --no-first-run ${FLAG}` }, { pid: 4243, args: `/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/144/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer) --type=renderer --user-data-dir=${home}/browsers/lab` }],
+  answers: {
+    list_windows: { windows: [{ window_id: 7, title: "Lab", is_on_screen: true, bounds: { x: 0, y: 0, width: 800, height: 600 } }] },
+    get_window_state: { snapshot_id: "s1", ...(elements ? { elements } : {}), tree_markdown: ['- [0] AXWindow "Lab - Google Chrome" [actions=[raise]]', '    - [1] AXButton "Reload" (Reload) [actions=[press,showmenu]]',
+      '    - [3] AXTextField "Address and search bar" = "127.0.0.1:8799" (Address and search bar) [actions=[press,showmenu]]', '  - [9] AXWebArea "Lab" [actions=[showmenu,scrolltovisible]]', ...body.map((l) => `    ${l}`), ...extra].join("\n") },
+    click: { delivery: { mode: "background" }, effect: "unverifiable", route: "accessibility" },
+    set_value: { effect: "unverifiable" },
+  },
+});
+const B = ["--browser", "lab"];
+
+test("a page command reads and acts in the page and its dialogs, never in the browser's own window controls or menus", () => {
+  const tree = ['- [0] AXWindow "Lab - Google Chrome"', '  - [7] AXWebArea "Lab"', '    - [25] AXButton "Close" [actions=[press]]', '  - [26] AXSheet', '    - [27] AXStaticText = "A sheet"',
+    '  - [30] AXRadioButton "Lab - Memory usage - 16 MB" [actions=[press]]', '    - [31] AXButton "Close" [actions=[press]]', '  - [32] AXButton [actions=[press]]', '  - [33] AXMenuBar', '    - [34] AXMenuItem "Close" [actions=[press]]'].join("\n");
+  assert.deepEqual(pageLines(tree).split("\n"), ['  - [7] AXWebArea "Lab"', '    - [25] AXButton "Close" [actions=[press]]', '  - [26] AXSheet', '    - [27] AXStaticText = "A sheet"']);
+  assert.equal(elementOf(pageLines(tree), "Close", "button"), 25, "the page's one Close (measured 2026-12-08: the tab's Close stood beside it)");
+  assert.equal(elementOf(tree, "Close", "button"), null, "the whole window has two");
+  assert.deepEqual(compact(tree), ['button "Close"', "sheet", ' "A sheet"']);
+  assert.equal(pageLines('- [0] AXWindow "A"\n  - [1] AXButton "New Tab"'), "", "a window with no page has no page lines");
+});
+
+test("a sign-in prompt is a heading, a field, a button, a dialog's text or a short text of the page; a paragraph, a tab and a menu are not", () => {
+  const win = '- [0] AXWindow "Help - Google Chrome"', web = '  - [9] AXWebArea "Help"';
+  const para = `    - [10] AXStaticText = "Your Mac can use Touch ID to unlock apps and to fill passwords, and this help page says so in a long paragraph that is not a prompt."`;
+  assert.equal(ownerStepOf([win, web, para].join("\n")), null, "the lab's help paragraph (measured 2026-12-08: 0.4.3 stopped `read` on it with exit 2)");
+  assert.equal(ownerStepOf([win, web, '    - [11] AXHeading "Use Touch ID to sign in"'].join("\n")), "Touch ID");
+  assert.equal(ownerStepOf([win, web, '    - [12] AXTextField "Enter your password"'].join("\n")), "Enter your password");
+  assert.equal(ownerStepOf([win, web, '    - [13] AXStaticText = "Saisissez votre mot de passe"'].join("\n")), "Saisissez votre mot de passe");
+  assert.equal(ownerStepOf([win, web, "  - [14] AXSheet", para.replace("[10]", "[15]")].join("\n")), "Touch ID", "a dialog's text counts whatever its length");
+  assert.equal(ownerStepOf([win, '  - [20] AXRadioButton "Verify it’s you - Memory usage - 9 MB"', web, '    - [21] AXStaticText = "Docs"'].join("\n")), null, "another tab's title in the strip is not this page");
+});
+
+test("a secret field is told by the label asked for, by its own label, by a secure role, or by a value of bullets", () => {
+  for (const l of ["Password", "API key", "Client secret", "Recovery code", "Passphrase", "Mot de passe", "Code de vérification", "Access token"]) assert.ok(SECRET_FIELD.test(l), l);
+  for (const l of ["Token name", "Keyword", "Search box", "Plain field", "Display name"]) assert.ok(!SECRET_FIELD.test(l), l);
+  assert.equal(secretOf("Key", '    - [17] AXTextField "Key" = "•••" [actions=[press]]'), true, "how Chrome shows a password field that holds a value (measured 2026-12-08)");
+  assert.equal(secretOf("Key", '    - [17] AXSecureTextField "Key" [actions=[press]]'), true);
+  assert.equal(secretOf("Login", '    - [17] AXTextField "Password" [actions=[press]]'), true, "the field's own label");
+  assert.equal(secretOf("Key", '    - [17] AXTextField "Key" = "abc" [actions=[press]]'), false);
+  assert.equal(secretOf("Key", '    - [17] AXTextField "Key" [actions=[press]]'), false, "an empty password field with a plain label cannot be told on cua-driver 0.24.0");
+});
+
+test("every answer shape of cua-driver is read, and a refusal in either shape is a refusal", () => {
+  assert.deepEqual(answerOf('{"effect":"unverifiable"}'), { effect: "unverifiable" });
+  assert.deepEqual(answerOf("AX action AXPress performed on [66] AXRow"), { text: "AX action AXPress performed on [66] AXRow" }, "the coordinator's press on a table row, 2026-12-08");
+  assert.deepEqual(answerOf(""), { text: "" });
+  assert.deepEqual(answerOf("[1,2]"), { text: "[1,2]" });
+  assert.equal(refusalOf({ code: "window_target_not_found", effect: "refused" }), "window_target_not_found");
+  assert.equal(refusalOf({ status: "refused", refusal: { code: "invalid_snapshot_id", message: "click: snapshot_id has invalid format" } }), "invalid_snapshot_id", "measured 2026-12-08: 0.4.3 read this as done");
+  assert.equal(refusalOf({ effect: "unverifiable", route: "accessibility" }), null);
+  assert.equal(refusalOf({ text: "AX action" }), null);
+  assert.equal(doneOf({ text: "AX action AXPress performed\nmore" }), "cua-driver: AX action AXPress performed");
+  assert.match(doneOf({ effect: "suspected_noop" }), /did nothing/);
+  assert.equal(doneOf({ effect: "unverifiable" }), null);
+});
+
+test("Brave's names, printed only as a description, are put in quotes from the structured elements, so every finder reads them", () => {
+  // Brave 1.86 in a lab browser, 2026-12-08: a toolbar button, the address bar, a tab and a link
+  const md = ['- [0] AXWindow "lab fields - Brave"', '    - [4] AXTextField = "127.0.0.1:8799/fields.html" (Address and search bar) [actions=[press,showmenu]]', '  - [14] AXWebArea "lab fields"',
+    '    - [19] AXLink (Say "hi" link) [actions=[press,showmenu,scrolltovisible]]', '  - [37] AXButton (Close) [actions=[press]]', '    - [38] AXRadioButton (lab fields) [actions=[press,showmenu]]', '    - [40] AXButton (New Tab) [actions=[press,showmenu]]', '    - AXButton (Back)'].join("\n");
+  const els = [{ element_index: 4, label: "Address and search bar" }, { element_index: 19, label: 'Say "hi" link' }, { element_index: 38, label: "lab fields" }, { element_index: 40, label: "New Tab" }];
+  const L = labelled(md, els);
+  assert.equal(elementOf(L, "New Tab", "AXButton"), 40);
+  assert.equal(elementOf(L, "Address and search bar", "AXTextField"), 4);
+  assert.equal(elementOf(md, "New Tab", "AXButton"), null, "unlabelled, Brave's button is found by no finder");
+  assert.deepEqual(stripOf(L).map((x) => x.title), ["lab fields"]);
+  assert.match(L, /AXTextField "Address and search bar" = "127\.0\.0\.1:8799\/fields\.html"/);
+  assert.equal(labelled('- [1] AXButton "Reload" (Reload)', [{ element_index: 1, label: "Reload" }]), '- [1] AXButton "Reload" (Reload)', "Chrome's lines stay as they are");
+  assert.equal(labelled('- [2] AXImage (logo)', [{ element_index: 2, label: "other" }]), '- [2] AXImage (logo)', "only the name that is the description");
+  assert.equal(treeOf({ tree_markdown: md, elements: els }), oneLine(L));
+  assert.equal(pageOf("lab fields - Brave", APPS.brave.title), "lab fields");
+  assert.equal(ofProfile("Mail - Brave - Work", "Work", false, APPS.brave.title), true);
+  assert.equal(ofProfile("Mail - Brave", "Work", true, APPS.brave.title), true);
+  assert.equal(ofProfile("Mail - Google Chrome - Work", "Work", false, APPS.brave.title), false);
+});
+
+test("the browser table is the only place that names a browser, and a process is a browser's main one only by its own program", () => {
+  for (const name of ['"Google Chrome"', "com.google.Chrome", "Google/Chrome", '" - Google Chrome"', '"Brave Browser"', "com.brave.Browser", "BraveSoftware", '" - Brave"']) assert.equal(src.split(name).length - 1, 1, name);
+  assert.deepEqual(Object.keys(APPS), ["chrome", "brave"], "Edge, Arc and Chromium are not installed here, so they have no row");
+  assert.equal(mainOf(APPS.chrome, CHROME), true);
+  assert.equal(mainOf(APPS.chrome, `${CHROME} --user-data-dir=/x`), true);
+  assert.equal(mainOf(APPS.chrome, "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer) --type=renderer"), false);
+  assert.equal(mainOf(APPS.chrome, "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"), false);
+  assert.equal(mainOf(APPS.brave, "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser --user-data-dir=/x"), true);
+});
+
+test("a browser of the tool's own is reached only by its exact data folder, and the list tells yours, the tool's own and others", () => {
+  const own = (dir) => `${CHROME} --user-data-dir=${dir} --no-first-run ${FLAG}`;
+  assert.equal(userDataDirOf(own("/h/browsers/ai")), "/h/browsers/ai");
+  assert.equal(userDataDirOf(`${CHROME} --user-data-dir=/h/browsers/ai`), "/h/browsers/ai");
+  assert.equal(userDataDirOf(CHROME), null);
+  const procs = [{ pid: 1, args: CHROME }, { pid: 2, args: own("/h/browsers/ai") }, { pid: 3, args: own("/h/browsers/ai-2") }, { pid: 4, args: `${CHROME} --user-data-dir=/tmp/playwright --remote-debugging-port=0` },
+    { pid: 5, args: `/Applications/Brave Browser.app/Contents/MacOS/Brave Browser --user-data-dir=/h/browsers/br` }, { pid: 6, args: "/x/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer) --user-data-dir=/h/browsers/ai" }];
+  assert.deepEqual(ownBrowserOf(procs, "/h/browsers/ai"), { pid: 2, app: "chrome" }, "not ai-2, whose folder only begins the same, and not the helper");
+  assert.deepEqual(ownBrowserOf(procs, "/h/browsers/br"), { pid: 5, app: "brave" });
+  assert.equal(ownBrowserOf(procs, "/tmp/playwright-other"), null);
+  assert.equal(ownBrowserOf(procs, "/h/browsers"), null);
+  assert.deepEqual(browserList(procs, "/h/browsers"), [{ app: "chrome", owner: [1], own: [{ name: "ai", pid: 2 }, { name: "ai-2", pid: 3 }], other: 1 }, { app: "brave", owner: [], own: [{ name: "br", pid: 5 }], other: 0 }]);
+});
+
+test("the claims and the lock live in the tool's own folder, the same whatever $TMPDIR a shell has", () => {
+  assert.equal(claimsOf({ CHROME_CONTROL_HOME: "/h", TMPDIR: "/a" }), "/h/claims");
+  assert.equal(claimsOf({ CHROME_CONTROL_HOME: "/h", TMPDIR: "/b" }), "/h/claims");
+  assert.match(claimsOf({}), /\.chrome-control\/claims$/);
+  assert.equal(homeOf({}), path.join(process.env.HOME ?? "", ".chrome-control"));
+  assert.doesNotMatch(src, /tmpdir/, "nothing of the tool follows $TMPDIR");
+});
+
+test("only the tool's own names are taken from .env; a repo's other keys stay out of every child's environment", () => {
+  assert.deepEqual(envOf("OTHER_KEY=x\nOWNER_CHROME_PROFILE=\"Profile 1\"\nCHROME_CONTROL_SESSION=a\nCLOUDFLARE_TOKEN=y\n"), { OWNER_CHROME_PROFILE: "Profile 1", CHROME_CONTROL_SESSION: "a" });
+  assert.deepEqual(envOf(""), {});
+});
+
+test("the command line: options that take a value, bare flags, and the rest in order", () => {
+  assert.deepEqual(argsOf(["press", "Close", "button", "--ui", "--session", "a", "--app", "brave"]), { opts: { vars: [], session: "a", app: "brave" }, flags: new Set(["--ui"]), pos: ["press", "Close", "button"] });
+  assert.deepEqual(argsOf(["run", "f.json", "--var", "url=https://x/?a=b", "--var", "n=1", "--check"]).opts.vars, ["url=https://x/?a=b", "n=1"]);
+});
+
+test("a steps file is checked whole before anything acts", () => {
+  const f = (steps, vars) => ({ format: 1, name: "lab", ...(vars ? { vars } : {}), steps });
+  const plan = planOf(f([{ id: "go", do: ["open", "{url}"] }, { id: "fill", do: ["fill", "Plain field", "hello"] }, { id: "see", do: ["assert", "hello"] }, { id: "w", do: ["wait", "done", 30] }, { id: "r", do: ["read", "--json"] }], { url: "https://[a-z.]+/\\S*" }), { url: "https://example.com/a" });
+  assert.deepEqual(plan.steps.map((s) => s.argv), [["open", "https://example.com/a"], ["fill", "Plain field", "hello"], ["find", "hello"], ["wait", "done", "30"], ["read", "--json"]]);
+  const refused = (file, given, code = 1) => assert.throws(() => planOf(file, given), (e) => e instanceof StepRefusal && e.code === code, JSON.stringify(file).slice(0, 120));
+  refused(f([{ id: "a", do: ["fill", "Password", "x"] }]), {}, 2);
+  refused(f([{ id: "a", do: ["type", "API key", "x"] }]), {}, 2);
+  refused(f([{ id: "a", do: ["read"] }], { api_key: ".*" }), { api_key: "x" }, 2);
+  refused(f([{ id: "a", do: ["click", "1", "2"] }]), {});
+  refused(f([{ id: "a", do: ["press"] }]), {});
+  refused(f([{ id: "a", do: ["press", "x", "--session", "b"] }]), {});
+  refused(f([{ id: "a", do: ["open", "{url}"] }], { url: "https://example\\.com/.*" }), { url: "https://evil.com/" });
+  refused(f([{ id: "a", do: ["open", "{url}"] }], { url: ".*" }), {});
+  refused(f([{ id: "a", do: ["open", "{other}"] }], { url: ".*" }), { url: "https://x/" });
+  refused(f([{ id: "a", do: ["read"] }]), { url: "x" });
+  refused(f([{ id: "a", do: ["open", "file:///etc/passwd"] }]), {});
+  refused(f([{ id: "a", do: ["wait", "x", 301] }]), {});
+  refused(f([{ id: "a", do: ["read"] }, { id: "a", do: ["read"] }]), {});
+  refused(f([{ id: "a", do: ["toString"] }]), {});
+  refused({ format: 2, steps: [{ do: ["read"] }] }, {});
+  refused(f([]), {});
+});
+
+test("a run stops at the first step that fails, with that step's exit code, and names the step", () => {
+  const plan = planOf({ format: 1, name: "lab", steps: [{ id: "a", do: ["read"] }, { id: "b", do: ["assert", "x"] }, { id: "c", do: ["press", "Go", "button"] }] });
+  const go = (codes, from = null) => { const ran = [], said = [], rows = []; const r = runSteps(plan, { from, exec: (argv) => { ran.push(argv[0]); return { code: codes[ran.length - 1] ?? 0, out: "" }; }, say: (l) => said.push(l), row: (x) => rows.push(x) }); return { ...r, ran, said, rows }; };
+  assert.deepEqual(go([0, 0, 0]), { code: 0, stopped: null, ran: ["read", "find", "press"], said: ["step a: read", "step b: assert x", "step c: press Go button", "lab: 3 steps done"], rows: go([0, 0, 0]).rows });
+  const stop = go([0, 1, 0]);
+  assert.equal(stop.code, 6, "an assert that does not hold is a failed check");
+  assert.deepEqual(stop.ran, ["read", "find"], "nothing after the failure runs");
+  assert.match(stop.said.at(-1), /stopped at step "b" \(exit 6\)/);
+  for (const code of [1, 2, 3, 4, 5]) assert.equal(go([code]).code, code, `exit ${code} passes through`);
+  assert.match(go([2]).said.at(-1), /the owner's step\. When it is done: run <file> --from a/);
+  assert.deepEqual(go([0, 0], "b").ran, ["find", "press"], "--from starts at that step");
+  assert.equal(go([], "zz").code, 1);
+  assert.deepEqual(go([0, 0, 0]).rows.map((r) => [r.id, r.code]), [["a", 0], ["b", 0], ["c", 0]], "one row for each step taken");
+});
+
+test("the walk's cut is said, and find and wait search whole lines", () => {
+  assert.match(cutOf({ tree_markdown: '- [0] AXWindow "A"\n⚠️  AX tree truncated at 4000 nodes (app has a very large accessibility tree' }), /read the first 4000 elements/);
+  assert.match(cutOf({ tree_markdown: "", elements: [{ depth: 25 }] }), /depth 25/);
+  assert.equal(cutOf({ tree_markdown: '- [0] AXWindow "A"', elements: [{ depth: 3 }] }), null);
+  const long = ['- [0] AXWindow "A"', '  - [1] AXWebArea "A"', `    - [2] AXStaticText = "${"w ".repeat(150)}far-away-marker"`].join("\n");
+  assert.ok(compact(long)[0].length === 160 && !compact(long)[0].includes("far-away-marker"));
+  assert.ok(compact(long, false, 0)[0].endsWith('far-away-marker"'));
+  const answer = { tree_markdown: ['- [0] AXWindow "A - Google Chrome"', '  - [1] AXButton "Reload"', '  - [7] AXWebArea "A"', '    - [12] AXLink "Say "hi" link"', '  - [30] AXMenuBar'].join("\n"),
+    elements: [{ element_index: 0, depth: 0, role: "AXWindow", label: "A" }, { element_index: 1, depth: 1, role: "AXButton", label: "Reload" }, { element_index: 7, depth: 1, role: "AXWebArea", label: "A" }, { element_index: 12, depth: 2, role: "AXLink", label: 'Say "hi" link' }, { element_index: 30, depth: 1, role: "AXMenuBar" }] };
+  assert.deepEqual(elementsOf(answer), [{ i: 7, depth: 1, role: "AXWebArea", label: "A" }, { i: 12, depth: 2, role: "AXLink", label: 'Say "hi" link' }]);
+  assert.deepEqual(elementsOf(answer, true), [{ i: 1, depth: 1, role: "AXButton", label: "Reload" }]);
+  assert.deepEqual(onlyMatch(["key 1", "abcd"], "[a-d]{4}"), "abcd");
+  assert.equal(onlyMatch(['Say "hi"', 'Say "hi"'], 'Say "hi"'), 'Say "hi"', "one text twice is one text");
+});
+
+test("command paths, run whole: a sign-in prompt ends read, press and fill with exit 2, and nothing reaches the driver", (t) => {
+  const m = machine(t, lab1(['- [10] AXTextField "Enter your password" [actions=[press]]', '- [11] AXButton "Next" [actions=[press]]']));
+  for (const args of [["read"], ["press", "Next", "button"], ["fill", "Enter your password", "x"]]) {
+    const r = m.run([...args, ...B]);
+    assert.equal(r.code, 2, `${args[0]}: ${r.out}`);
+    assert.match(r.out, /that step is yours/);
+  }
+  assert.deepEqual(m.acts(), []);
+});
+
+test("command paths, run whole: a help paragraph that names Touch ID is read, and a field of bullets is refused with exit 2", (t) => {
+  const para = '- [10] AXStaticText = "Your Mac can use Touch ID to unlock apps and to fill passwords, and this help page says so in a long paragraph that is not a prompt." [actions=[showmenu]]';
+  const m = machine(t, lab1([para, '- [16] AXStaticText = "Key" [actions=[showmenu]]', '- [17] AXTextField "Key" = "•••" [actions=[press,showmenu]]']));
+  const r = m.run(["read", ...B]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /textfield "Key" = "•••"/);
+  const f = m.run(["fill", "Key", "hunter2", ...B]);
+  assert.equal(f.code, 2, f.out);
+  assert.match(f.out, /secret field, your step/);
+  assert.deepEqual(m.acts(), []);
+});
+
+test("command paths, run whole: press finds the page's one Close beside the browser's own, and --ui asks the window", (t) => {
+  const m = machine(t, lab1(['- [24] AXStaticText = "A page dialog"', '- [25] AXButton "Close" [actions=[press,showmenu,scrolltovisible]]'], { extra: ['  - [27] AXRadioButton "Lab - Memory usage - 16.9 MB" (Lab) [actions=[press,showmenu]]', '    - [28] AXButton "Close" (Close) [actions=[press]]', '  - [30] AXButton [actions=[press]]'] }));
+  const r = m.run(["press", "Close", "button", ...B]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(m.acts().map((c) => [c.tool, c.args.element_index]), [["click", 25]]);
+  const ui = m.run(["press", "Close", "button", "--ui", ...B]);
+  assert.equal(ui.code, 1, ui.out);
+  assert.match(ui.out, /no single element labelled "Close"/);
+  const reload = m.run(["press", "Reload", "button", ...B]);
+  assert.equal(reload.code, 1, "the toolbar is not the page");
+  assert.match(reload.out, /--ui/);
+  assert.equal(m.run(["press", "Reload", "button", "--ui", ...B]).code, 0);
+});
+
+test("command paths, run whole: a plain-text answer of cua-driver is said as done, and a refusal in the new shape is a refusal", (t) => {
+  const m = machine(t, lab1(['- [11] AXButton "Next" [actions=[press]]']));
+  m.set({ answers: { click: "AX action AXPress performed on [11] AXButton" } });
+  const r = m.run(["press", "Next", "button", ...B]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /cua-driver: AX action AXPress performed/);
+  assert.doesNotMatch(r.out, /not valid JSON/);
+  m.set({ answers: { click: { status: "refused", refusal: { code: "invalid_snapshot_id", message: "click: snapshot_id has invalid format" } } } });
+  const no = m.run(["press", "Next", "button", ...B]);
+  assert.equal(no.code, 1, no.out);
+  assert.match(no.out, /refused by cua-driver: invalid_snapshot_id/);
+  m.set({ answers: { press_key: { code: "same_pid_keyboard_ambiguity", effect: "refused" } } });
+  const key = m.run(["key", "return", ...B]);
+  assert.equal(key.code, 1, key.out);
+  assert.match(key.out, /refuses a background key/, "said, never sent another way");
+});
+
+test("command paths, run whole: a rule's refusal is exit 1, and a tool that cannot run here is exit 5 with its fix", (t) => {
+  const m = machine(t, lab1(['- [11] AXButton "Next" [actions=[press]]']));
+  const miss = m.run(["press", "Gone", "button", ...B]);
+  assert.equal(miss.code, 1, miss.out);
+  const gone = m.run(["read", "--browser", "other"]);
+  assert.equal(gone.code, 5, gone.out);
+  assert.match(gone.out, /cannot run here: browser "other" is not running: `launch other`/);
+  m.set({ answers: { get_window_state: "Permission denied: tool 'get_window_state' has no reviewed risk classification", "get_window_state.exit": "1" } });
+  const text = m.run(["read", ...B]);
+  assert.equal(text.code, 5, text.out);
+  assert.match(text.out, /cua-driver failed on get_window_state: Permission denied/);
+  rmSync(path.join(m.bin, "cua-driver"));
+  const none = m.run(["read", ...B]);
+  assert.equal(none.code, 5, none.out);
+  assert.match(none.out, /cua-driver is not installed/);
+  const owner = m.run(["read"]);
+  assert.equal(owner.code, 5, owner.out);
+  assert.equal(m.run(["read", "--app", "edge", ...B]).code, 1, "an app outside the table is a refusal");
+  assert.equal(EXIT.cantRun, 5);
+});
+
+test("command paths, run whole: doctor runs every check, never stops at the first, and exits 5 when a core one fails", (t) => {
+  const m = machine(t, () => ({ procs: [], answers: { health_report: { schema_version: "1", overall: "degraded", checks: [{ name: "binary_version", status: "pass", message: "cua-driver 0.24.0" }, { name: "tcc_accessibility", status: "fail", message: "Accessibility is not granted.", hint: "cua-driver permissions grant" }] } } }));
+  const r = m.run(["doctor"]);
+  assert.equal(r.code, 5, r.out);
+  for (const line of [/pass  node: Node /, /pass  driver: cua-driver 0\.24\.0, the version every reading was made on/, /fail  driver health: Accessibility is not granted\.\. Fix: cua-driver permissions grant/, /fail  windows: .*Google Chrome is not running: start it/, /skip  kept window/, /pass  claims: .*claims/]) assert.match(r.out, line);
+  const j = JSON.parse(m.run(["doctor", "--json"]).out);
+  assert.equal(j.ok, false);
+  assert.equal(j.version, VERSION);
+  assert.ok(j.checks.length >= 8);
+  assert.ok(m.calls().some((c) => c.tool === "health_report"), "the driver's own health check is asked");
+  writeFileSync(path.join(m.dir, "version"), "cua-driver 0.54.0\n");
+  assert.match(m.run(["doctor"]).out, /cua-driver 0\.54\.0; every reading was made on 0\.24\.0/);
+  const ok = machine(t, lab1(['- [11] AXButton "Next" [actions=[press]]']));
+  ok.set({ answers: { health_report: { checks: [{ name: "tcc_accessibility", status: "pass", message: "ok" }] } } });
+  const fine = ok.run(["doctor", ...B]);
+  assert.equal(fine.code, 0, fine.out);
+  assert.match(fine.out, /pass  kept window: window 7: live/);
+});
+
+test("command paths, run whole: two shells with different $TMPDIR see each other's claims", (t) => {
+  const m = machine(t, lab1(['- [11] AXButton "Next" [actions=[press]]']));
+  assert.equal(m.run(["use", "7", "--session", "a", ...B], { TMPDIR: path.join(m.dir, "t1") }).code, 0);
+  const b = m.run(["use", "7", "--session", "b", ...B], { TMPDIR: path.join(m.dir, "t2") });
+  assert.equal(b.code, 1, b.out);
+  assert.match(b.out, /kept by session a/);
+  assert.deepEqual(readdirSync(path.join(m.home, "claims")).filter((f) => f.endsWith(".json")), ["4242-7.json"]);
+  assert.ok(!m.calls().some((c) => c.tool === "osascript"), "with no tab claims, no Apple Event is sent (a browser not yet allowed would show a macOS prompt)");
+  assert.match(src, /if \(t\.all\.length > 1\) try \{ known = eventWindowOf\(JSON\.parse\(appleEvent\("tabs", t\.pid\)\)/, "open asks Apple Events only with several windows");
+});
+
+test("command paths, run whole: a repo's .env keys never reach cua-driver, and the tool's own names are read", (t) => {
+  const m = machine(t, (home) => ({ ...lab1(['- [11] AXButton "Next" [actions=[press]]'])(home), env: "OTHER_KEY=x\nCHROME_CONTROL_SESSION=from-env\n" }));
+  assert.equal(m.run(["use", "7", ...B]).code, 0);
+  assert.ok(m.calls().length > 0 && m.calls().every((c) => !c.env.includes("OTHER_KEY")), "no driver call carries OTHER_KEY");
+  assert.equal(JSON.parse(readFileSync(path.join(m.home, "claims", "4242-7.json"), "utf8")).session, "from-env");
+});
+
+test("command paths, run whole: find and wait search whole lines, read --raw is not cut, read --json keeps a quote whole, and a cut walk is said", (t) => {
+  const far = `- [10] AXStaticText = "She said "stop here" and ${"went on ".repeat(40)}far-away-marker" [actions=[showmenu]]`;
+  const m = machine(t, lab1([far, '- [12] AXLink "Say "hi" link" [actions=[press]]'], { extra: ["⚠️  AX tree truncated at 4000 nodes (app has a very large accessibility tree)"],
+    elements: [{ element_index: 9, depth: 1, role: "AXWebArea", label: "Lab" }, { element_index: 12, depth: 2, role: "AXLink", label: 'Say "hi" link' }] }));
+  const f = m.run(["find", "far-away-marker", ...B]);
+  assert.equal(f.code, 0, f.out);
+  assert.equal(m.run(["wait", "far-away-marker", "2", ...B]).code, 0);
+  assert.ok(m.run(["read", "--raw", ...B]).out.includes("far-away-marker"));
+  const j = JSON.parse(m.run(["read", "--json", ...B]).out);
+  assert.deepEqual(j.elements.find((e) => e.i === 12), { i: 12, depth: 2, role: "AXLink", label: 'Say "hi" link' });
+  assert.match(j.cut, /4000/);
+  assert.match(m.run(["read", ...B]).out, /read the first 4000 elements of the window only/);
+  assert.match(m.run(["find", "nowhere", ...B]).out, /nothing on the page holds "nowhere"; read the first 4000/);
+});
+
+test("command paths, run whole: run --check acts on nothing, a secret step refuses the file, and a run stops where a check fails", (t) => {
+  const m = machine(t, lab1(['- [11] AXButton "Sync view" [actions=[press]]']));
+  const file = (name, steps) => { const p = path.join(m.cwd, name); writeFileSync(p, JSON.stringify({ format: 1, name: "lab", steps })); return p; };
+  const good = file("good.json", [{ id: "look", do: ["read"] }, { id: "see", do: ["assert", "Sync view"] }, { id: "go", do: ["press", "Sync view", "button"] }, { id: "after", do: ["assert", "view sync"] }]);
+  const check = m.run(["run", good, "--check", ...B]);
+  assert.equal(check.code, 0, check.out);
+  assert.match(check.out, /lab: 4 steps, checked; nothing done/);
+  assert.deepEqual(m.calls(), [], "--check reaches no driver");
+  const secret = m.run(["run", file("secret.json", [{ id: "pw", do: ["fill", "Password", "x"] }]), ...B]);
+  assert.equal(secret.code, 2, secret.out);
+  assert.deepEqual(m.calls(), [], "the file is refused before any step");
+  const receipt = path.join(m.cwd, "runs", "lab.json");
+  const r = m.run(["run", good, "--receipt", receipt, ...B]);
+  assert.equal(r.code, 6, r.out);
+  assert.match(r.out, /stopped at step "after" \(exit 6\)/);
+  assert.deepEqual(m.acts().map((c) => c.tool), ["click"], "the press ran once, in order, before the failed check");
+  const rec = JSON.parse(readFileSync(receipt, "utf8"));
+  assert.deepEqual(rec.steps.map((s) => [s.id, s.code]), [["look", 0], ["see", 0], ["go", 0], ["after", 6]]);
+  assert.equal(rec.status, "failed");
+  assert.equal(rec.stopped_at, "after");
+  assert.match(rec.sha256, /^[0-9a-f]{64}$/);
+});
+
+test("command paths, run whole: quit and browsers reach only the tool's own browsers", (t) => {
+  const m = machine(t, (home) => ({ ...lab1([])(home), procs: [{ pid: 999999991, args: CHROME }, { pid: 999999992, args: `${CHROME} --user-data-dir=${home}/browsers/lab-2 ${FLAG}` }, { pid: 999999993, args: `${CHROME} --user-data-dir=/tmp/pw` }] }));
+  const q = m.run(["quit", "lab"]);
+  assert.equal(q.code, 1, q.out);
+  assert.match(q.out, /no browser of the tool's own named "lab" is running; nothing quit/);
+  const list = m.run(["browsers"]);
+  assert.equal(list.code, 0, list.out);
+  assert.match(list.out, /Google Chrome: yours, pid 999999991; 1 other automation instance, never touched/);
+  assert.match(list.out, /own "lab-2": running, pid 999999992/);
+  assert.match(list.out, /Brave Browser: yours is not running/);
+  assert.deepEqual(m.calls(), [], "no driver is needed to list or to refuse");
+});
+
+test("a browser with no lab run is not driven, except by the lab run that measures it", () => {
+  assert.match(unmeasured({ process: "Some Browser", measured: null }, {}), /Some Browser is not measured yet: run node lab\/e2e\.mjs/);
+  assert.equal(unmeasured({ process: "Some Browser", measured: null }, { CHROME_CONTROL_UNMEASURED: "1" }), null);
+  assert.equal(unmeasured(APPS.chrome, {}), null, "Google Chrome is measured");
+});
+
+test("Brave waits for its lab run: an unmeasured browser is refused with exit 5 and the command that measures it", (t) => {
+  const m = machine(t, () => ({ procs: [{ pid: 5, args: "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" }] }));
+  if (APPS.brave.measured) return t.skip(`Brave was measured ${APPS.brave.measured}`);
+  const r = m.run(["read", "--app", "brave"]);
+  assert.equal(r.code, 5, r.out);
+  assert.match(r.out, /Brave Browser is not measured yet: run node lab\/e2e\.mjs --app brave/);
 });
