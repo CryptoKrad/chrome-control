@@ -331,6 +331,14 @@ test("a window fully under other windows of the same Chrome is hidden to Chrome,
   assert.equal(covered({ x: 0, y: 0, width: 100, height: 100 }, [{ x: 0, y: 0, width: 60, height: 100 }, { x: 61, y: 0, width: 39, height: 100 }], screen), false);
   assert.equal(covered({ x: 3000, y: 0, width: 800, height: 600 }, [], screen), false);   // on another display: asked whole
   assert.match(src, /if \(hidden === "covered" && acts\) \{ console\.log\(COVERED\(t\.window_id\)\); process\.exit\(3\); \}/);
+  // 2026-12-08: a covered window is first raised above Chrome's other windows by an Apple Event; the front app stayed
+  // and the page woke in each lab run, so the refusal is left for a window the raise did not wake
+  assert.match(src, /const hid = cmd === "open" \? null : hiddenOf\(t\), raised = hid === "covered" && raiseWindow\(\);/);
+  const raiseAt = src.indexOf("raised = hid === \"covered\" && raiseWindow();"), showAt = src.indexOf("let s = myTab ? enter() : snapshot(t)");
+  assert.ok(raiseAt > 0 && raiseAt < showAt, "the window is raised before its tab is shown");
+  assert.match(src, /const hidden = raised \? hiddenOf\(t\) : hid,/, "after a raise the window is asked again");
+  assert.match(src, /if \(mode === "raise"\) \{ const w = ws\.objectWithID\(key\); if \(ObjC\.unwrap\(w\.valueForKey\("id"\)\) === undefined\) return "no such window"; w\.setValueForKey\(\$\(1\), "index"\); return "raised"; \}/, "by its id, and only its place among Chrome's windows");
+  assert.match(src, /if \(!ev \|\| appleEvent\("raise", t\.pid, ev\) !== "raised"\) return false;/);
   assert.match(src, /function hiddenOf\(t\) \{\n  if \(t\.flag\) return null;/);   // with the flag Chrome hides no covered page (measured)
   assert.match(src, /filter\(\(w\) => w\.pid === t\.pid\)/);   // only the same Chrome's windows: behind another app the page stayed live
   assert.equal(FLAG, "--disable-backgrounding-occluded-windows");

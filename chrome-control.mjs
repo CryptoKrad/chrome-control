@@ -241,6 +241,7 @@ function run([mode, pid, key, url, to]) {
   const text = (o, k) => String(ObjC.unwrap(o.valueForKey(k)));
   const tabsOf = (w) => { const ts = w.valueForKey("tabs"), out = []; for (let i = 0; i < ts.count; i++) out.push(ts.objectAtIndex(i)); return out; };
   if (mode === "tabs") { const out = []; for (let i = 0; i < ws.count; i++) { const w = ws.objectAtIndex(i); out.push({ id: text(w, "id"), name: text(w, "name"), active: text(w.valueForKey("activeTab"), "id"), tabs: tabsOf(w).map((t) => ({ id: text(t, "id"), title: text(t, "title"), url: text(t, "URL") })) }); } return JSON.stringify(out); }
+  if (mode === "raise") { const w = ws.objectWithID(key); if (ObjC.unwrap(w.valueForKey("id")) === undefined) return "no such window"; w.setValueForKey($(1), "index"); return "raised"; }
   if (mode === "show" || mode === "goTab" || mode === "where") {   // key: the window's id, url: the tab's id. Setting the active index stays in the background; setting an address brings Chrome forward (both measured 2026-11-18)
     // by ids, each list in one Apple Event: Chrome lists its windows front to back, so a window's place moves whenever a
     // window is raised, and a search by place missed an open tab (2026-12-08)
@@ -681,7 +682,8 @@ function hiddenOf(t) {
 const addressOf = (s) => /AXTextField "Address and search bar" = "([^"]*)"/.exec(s.tree_markdown)?.[1] ?? titleOf(s);   // a window with no toolbar: its title
 const titleOf = (s) => pageOf(/AXWindow "([^"]*)"/.exec(s.tree_markdown.split("\n")[0])?.[1] ?? "");
 const STALE = ({ tab, page }) => `The tab shows "${tab}" but its tree still holds "${page}": the browser has not updated the page. Bring the window forward (\`open\` does), then try again.`;
-const COVERED = (id, acting = true) => `Window ${id} is fully under another window of this browser, so it has paused its page: ${acting ? "a press would land unseen, so nothing was done" : "what follows may be old"}. \`open\` brings the window forward, and \`doctor\` has the one-time fix; moving the window does not wake the page (measured 2026-11-17).`;
+const COVERED = (id, acting = true) => `Window ${id} is fully under another window of this browser, so it has paused its page, and raising it above the browser's other windows did not wake it: ${acting ? "a press would land unseen, so nothing was done" : "what follows may be old"}. \`open\` brings the window forward, and \`doctor\` has the one-time fix; moving the window does not wake the page (measured 2026-11-17).`;
+const RAISED = (id) => `Window ${id} was under another window of this browser, so it was raised above the browser's other windows; the front app stays where it was.`;
 const OFF = (id) => `Window ${id} is not on the screen (minimized or on another Space): its tree may be old.`;
 const KEYS = (n) => `cua-driver refuses a background key while the browser has ${n} windows: it could land in another one. \`fill\` sets a field without keys, and a page's own button stands in for Return. Keys work when the browser has one window.`;
 
@@ -1034,9 +1036,19 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   };
   if (myTab) hold(t.pid, 60);
   else if (["press", "fill", "type", "key", "click", "open", "close-tab"].includes(cmd)) hold(t.pid, 30);
+  /** A window fully under other windows of this Chrome is raised above them first, by an Apple Event that sets its place
+   *  among Chrome's windows: the front app stays, and the page wakes within about a second (measured 2026-12-08). It is
+   *  done before the tab is shown, because the tree of a covered window does not change. */
+  const raiseWindow = () => {
+    const ev = myTab?.event_window ?? ((s0) => eventWindowOf(eventWindows(t.pid), titleOf(s0), stripOf(s0.tree_markdown))?.id)(snapshot(t));
+    if (!ev || appleEvent("raise", t.pid, ev) !== "raised") return false;
+    sleep(1.5); return true;
+  };
+  const hid = cmd === "open" ? null : hiddenOf(t), raised = hid === "covered" && raiseWindow();
   let s = myTab ? enter() : snapshot(t), stale = staleOf(s.tree_markdown);
   if (stale) { sleep(1); s = snapshot(t); stale = stillStale(stale, staleOf(s.tree_markdown)); }
-  const hidden = cmd === "open" ? null : hiddenOf(t), acts = ["press", "fill", "type", "key", "click", "key-to-env", "wait"].includes(cmd);
+  const hidden = raised ? hiddenOf(t) : hid, acts = ["press", "fill", "type", "key", "click", "key-to-env", "wait"].includes(cmd);
+  if (raised && !hidden) console.log(RAISED(t.window_id));
   if (hidden === "covered" && acts) { console.log(COVERED(t.window_id)); process.exit(3); }
   if (stale && acts) { console.log(STALE(stale)); process.exit(3); }   // an index or a value read off an old tree is a guess
   const was = { title: titleOf(s), address: addressOf(s), lines: compact(s.tree_markdown) }, here = { pid: t.pid, window_id: t.window_id };

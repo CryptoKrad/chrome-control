@@ -117,6 +117,10 @@ MUTATIONS = [
     ("a kept tab is put back after its command", "      shown = null;   // kept: the new tab stays on show", "      // kept: the new tab stays on show"),
     ("close-tab leaves the window on any tab", 'const back = myTab.home ? JSON.parse(appleEvent("show", t.pid, myTab.event_window, myTab.home)) : {};', "const back = {};"),
     ("close-tab lets go of a tab that did not close", 'if (JSON.parse(appleEvent("where", t.pid, myTab.event_window, myTab.tab_id)).win) refuse(', "if (false) refuse("),
+    ("a covered window is not raised", 'raised = hid === "covered" && raiseWindow();', "raised = false;"),
+    ("a covered window is raised after its tab is shown", 'const hid = cmd === "open" ? null : hiddenOf(t), raised = hid === "covered" && raiseWindow();\n  let s = myTab ? enter() : snapshot(t), stale = staleOf(s.tree_markdown);', 'let s = myTab ? enter() : snapshot(t), stale = staleOf(s.tree_markdown);\n  const hid = cmd === "open" ? null : hiddenOf(t), raised = hid === "covered" && raiseWindow();'),
+    ("a raised window is not asked again", "const hidden = raised ? hiddenOf(t) : hid,", "const hidden = raised ? null : hid,"),
+    ("raise: a window that is not there is raised", 'if (ObjC.unwrap(w.valueForKey("id")) === undefined) return "no such window"; ', ""),
 ]
 
 def proof(m):

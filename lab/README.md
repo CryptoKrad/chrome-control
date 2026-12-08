@@ -19,6 +19,7 @@ node lab/launch.mjs a                                    # case 1: note the fron
 node lab/lab.mjs <pid> state                             # cases 4 to 7: title against tree
 node lab/step.mjs <pid> 'press|lab|AXButton|Sync view' 'wait|2' show
 node lab/launch.mjs b --disable-backgrounding-occluded-windows   # case 7
+node lab/step.mjs <pid> 'frame|New Tab|22,55,1200,1040' 'wait|3' 'raise|lab' 'wait|2'   # a covered window raised inside the browser (2026-12-08)
 node lab/e2e.mjs [--app brave]                           # serves the page itself, on 8799
 python3 lab/proofs.py                                    # run with a clean tree
 ```
