@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "lab",
+  "about": "The lab page by a steps file: open it, fill a field, check the page saw it, press a button, check the page changed.",
+  "vars": { "site": "http://127\\.0\\.0\\.1:\\d+/" },
+  "steps": [
+    { "id": "open", "do": ["open", "{site}index.html"] },
+    { "id": "fill", "do": ["fill", "Plain field", "steps"] },
+    { "id": "filled", "do": ["assert", "value=steps"] },
+    { "id": "sync", "do": ["press", "Sync view", "button"] },
+    { "id": "synced", "do": ["assert", "view sync"] }
+  ]
+}
