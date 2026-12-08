@@ -363,8 +363,9 @@ export function stripOf(markdown) {
 
 /** The Apple Events window that is this accessibility window. The two share no id, and Chrome's windows can share a
  *  title and a frame, so it is the one with this page's title and this strip of tabs; null when none or several. */
+export const windowsLike = (windows, page, strip) => windows.filter((w) => sameTab(w.name, page) && w.tabs.length === strip.length && w.tabs.every((t, i) => sameTab(t.title, strip[i].title)));
 export function eventWindowOf(windows, page, strip) {
-  const hits = windows.filter((w) => sameTab(w.name, page) && w.tabs.length === strip.length && w.tabs.every((t, i) => sameTab(t.title, strip[i].title)));
+  const hits = windowsLike(windows, page, strip);
   return hits.length === 1 ? hits[0] : null;
 }
 
@@ -978,9 +979,13 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
       const h = holder(p.pid, Number(a));
       if (h && !mine(h)) refuse(`window ${a} is kept whole by session ${h.session} (${h.cwd}); \`release\` there, or pick another window`);
       if (h) refuse(`this session keeps window ${a} whole; \`release\` first`);
-      const t = { ...p, window_id: Number(a) }, here = { pid: t.pid, window_id: t.window_id }, s = snapshot(t, `The active tab of window ${a} asks for a password or passkey, so someone may be signing in there: no tab was opened, since each command shows its tab in that window for a moment. That sign-in is the owner's step; or pick another window.`);
-      const win = eventWindowOf(eventWindows(t.pid), titleOf(s), stripOf(s.tree_markdown));
-      if (!win) refuse(`window ${a} cannot be told from another window with the same title and tabs; open a page in it first`);
+      const t = { ...p, window_id: Number(a) }, here = { pid: t.pid, window_id: t.window_id }, ask = `The active tab of window ${a} asks for a password or passkey, so someone may be signing in there: no tab was opened, since the session's tab would then stay on show in that window. That sign-in is the owner's step; or pick another window.`;
+      // A title or a tab strip that is still changing (a page loading) matches no window; look again once before refusing
+      let s = snapshot(t, ask), like = windowsLike(eventWindows(t.pid), titleOf(s), stripOf(s.tree_markdown));
+      if (!like.length) { sleep(1); s = snapshot(t, ask); like = windowsLike(eventWindows(t.pid), titleOf(s), stripOf(s.tree_markdown)); }
+      if (like.length > 1) refuse(`window ${a} cannot be told from another window with the same title and tabs; open a page in it first`);
+      if (!like.length) refuse(`window ${a} changed while it was read (its title or its tabs moved): no tab was opened; try again`);
+      const win = like[0];
       const add = elementOf(s.tree_markdown, "New Tab", "AXButton");
       if (add === null) refuse("no single New Tab button in the window");
       shown = { pid: t.pid, win: win.id, prev: win.active, tab: null };   // from the click on, the previous tab goes back whatever happens

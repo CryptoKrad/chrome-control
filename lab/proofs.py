@@ -116,6 +116,8 @@ MUTATIONS = [
     ("a tab is called closed after one look", "if (r.index === undefined && !r.moved) { sleep(1); r = show(); }", ""),
     ("a kept tab is put back after its command", "      shown = null;   // kept: the new tab stays on show", "      // kept: the new tab stays on show"),
     ("close-tab leaves the window on any tab", 'const back = myTab.home ? JSON.parse(appleEvent("show", t.pid, myTab.event_window, myTab.home)) : {};', "const back = {};"),
+    ("tab: a window that matches none is refused at once", "if (!like.length) { sleep(1); s = snapshot(t, ask); like = windowsLike(eventWindows(t.pid), titleOf(s), stripOf(s.tree_markdown)); }", ""),
+    ("tab: none is called two", "if (like.length > 1) refuse(", "if (like.length !== 1) refuse("),
     ("close-tab lets go of a tab that did not close", 'if (JSON.parse(appleEvent("where", t.pid, myTab.event_window, myTab.tab_id)).win) refuse(', "if (false) refuse("),
     ("a covered window is not raised", 'raised = hid === "covered" && raiseWindow();', "raised = false;"),
     ("a covered window is raised after its tab is shown", 'const hid = cmd === "open" ? null : hiddenOf(t), raised = hid === "covered" && raiseWindow();\n  let s = myTab ? enter() : snapshot(t), stale = staleOf(s.tree_markdown);', 'let s = myTab ? enter() : snapshot(t), stale = staleOf(s.tree_markdown);\n  const hid = cmd === "open" ? null : hiddenOf(t), raised = hid === "covered" && raiseWindow();'),

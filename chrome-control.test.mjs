@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, shownName, ownerStepOf, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE,
   pageLines, secretOf, SECRET_FIELD, labelled, treeOf, elementsOf, cutOf, answerOf, refusalOf, doneOf, APPS, userDataDirOf, mainOf, ownBrowserOf, browserList,
-  claimsOf, homeOf, envOf, planOf, runSteps, StepRefusal, argsOf, VERSION, EXIT, unmeasured, around, findTab, homeTabOf } from "./chrome-control.mjs";
+  claimsOf, homeOf, envOf, planOf, runSteps, StepRefusal, argsOf, VERSION, EXIT, unmeasured, around, findTab, homeTabOf, windowsLike } from "./chrome-control.mjs";
 
 const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
 const tree = [
@@ -923,4 +923,15 @@ test("the tab that comes back when a session's tab closes is the window's own la
   assert.equal(homeTabOf(kept, "6", ["5", "6"]), "1", "another session's tab is never the one to come back");
   assert.equal(homeTabOf(kept, undefined, []), "1");
   assert.equal(homeTabOf({ tab_id: "5" }, "6", ["6"]), null, "none known: none");
+});
+
+test("tab: a window that matches none is read once more before it is refused, and none is not called two (2026-12-08)", () => {
+  // e2e 2026-12-08: a page still loading matched no window, and the refusal said two windows looked the same
+  const strip = [{ title: "Lab" }], w = (id, name) => ({ id, name, tabs: [{ title: "Lab" }] });
+  assert.deepEqual(windowsLike([w("1", "Lab"), w("2", "Other")], "Lab", strip).map((x) => x.id), ["1"]);
+  assert.equal(windowsLike([w("1", "Lab"), w("2", "Lab")], "Lab", strip).length, 2);
+  assert.equal(windowsLike([w("1", "Loading")], "Lab", strip).length, 0);
+  const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
+  assert.match(src, /if \(!like\.length\) \{ sleep\(1\); s = snapshot\(t, ask\);/, "a second look before the refusal");
+  assert.ok(src.indexOf("if (like.length > 1) refuse(") > 0 && src.indexOf("if (!like.length) refuse(`window ${a} changed while it was read") > 0, "two and none have their own words");
 });

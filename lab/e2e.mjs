@@ -29,11 +29,11 @@ const TABS = `ObjC.import("ScriptingBridge"); function run([pid, show]) { const 
   return JSON.stringify({ active: String(ObjC.unwrap(w.valueForKey("activeTab").valueForKey("id"))), tabs: ObjC.deepUnwrap(w.valueForKey("tabs").arrayByApplyingSelector("id")).map(String) }); }`;
 const tabs = (show = "") => JSON.parse(execFileSync("osascript", ["-l", "JavaScript", "-e", TABS, String(pid), String(show)], { encoding: "utf8" }));
 const before = front();
-let up = false;
+let up = false, pid = 0;   // the browser's process, for the tab checks by Apple Events
 try {
   sleep(1);
   const started = cc("launch", "e2e", URL_);
-  up = started.code === 0;
+  up = started.code === 0; pid = Number(/pid (\d+)/.exec(started.out)?.[1]);
   step("launch stays behind the front app", started, 0, "started in the background");
   sleep(4);
   step("read prints short lines", cc("read"), 0, 'button "Sync view"');
@@ -72,19 +72,19 @@ try {
   step("session a lets go", cc("release", "--session", "a"), 0, "released");
   step("browsers lists the tool's own browser", cc("browsers"), 0, 'own "e2e": running');
   // a session's own tab stays on show until it is closed (operator 2026-12-08: "it can stay on that tab, just when it is done it can close it down")
-  const before = tabs().active, kept = cc("tab", id, `${URL_}two.html`, "--session", "t"), mine = /kept tab (\d+)/.exec(kept.out)?.[1];
+  const shownFirst = tabs().active, kept = cc("tab", id, `${URL_}two.html`, "--session", "t"), mine = /kept tab (\d+)/.exec(kept.out)?.[1];
   step("session t keeps a tab of its own and loads the page there", kept, 0, 'heading "Lab two"');
   assert.equal(tabs().active, mine, "the new tab stays on show after `tab`"); console.log("ok  the new tab stays on show");
   step("a command works in the session's tab", cc("find", "Lab two", "--session", "t"), 0, 'heading "Lab two"');
   assert.equal(tabs().active, mine, "the tab stays on show after a command"); console.log("ok  the tab stays on show after a command");
-  tabs(tabs().tabs.indexOf(before) + 1);   // the owner looks at the first tab again
+  tabs(tabs().tabs.indexOf(shownFirst) + 1);   // the owner looks at the first tab again
   step("the next command puts the session's tab back on show", cc("find", "Lab two", "--session", "t"), 0, 'heading "Lab two"');
   assert.equal(tabs().active, mine);
-  assert.equal(JSON.parse(readFileSync(path.join(home, ".local", "chrome-control.browser-e2e.t.json"), "utf8")).home, before, "the tab it covered is the one to come back");
+  assert.equal(JSON.parse(readFileSync(path.join(home, ".local", "chrome-control.browser-e2e.t.json"), "utf8")).home, shownFirst, "the tab it covered is the one to come back");
   step("wait polls in the session's tab", cc("wait", "Lab two", "4", "--session", "t"), 0, 'heading "Lab two"');
   assert.equal(tabs().active, mine, "the tab stays on show while wait polls"); console.log("ok  the tab stays on show while wait polls");
   step("close-tab closes the session's tab and shows the earlier one", cc("close-tab", "--session", "t"), 0, "again");
-  assert.equal(tabs().active, before); assert.ok(!tabs().tabs.includes(mine), "the session's tab is gone"); console.log("ok  the window shows the tab it showed before the session");
+  assert.equal(tabs().active, shownFirst); assert.ok(!tabs().tabs.includes(mine), "the session's tab is gone"); console.log("ok  the window shows the tab it showed before the session");
   step("doctor", cc("doctor"), 0, "keys: `type`, `key` and a background `open` work");
   assert.equal(front(), before, "the front app changed during the run (if you switched apps yourself, run it again)");
   console.log(`ok  the front app stayed ${before}`);

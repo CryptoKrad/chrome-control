@@ -3,12 +3,13 @@
  "app": "chrome",
  "browser": "Google Chrome 158.0.8127.108",
  "driver": "cua-driver 0.24.0",
- "tool": "chrome-control 0.5.0",
- "commit": "6f1fa98",
+ "tool": "chrome-control 0.5.1",
+ "commit": "8737bc7",
  "passed": [
   "launch stays behind the front app",
   "read prints short lines",
   "find",
+  "the first press after the launch",
   "press prints what changed",
   "fill fires input and change",
   "type sends real keys",
@@ -34,6 +35,11 @@
   "session b is refused it",
   "session a lets go",
   "browsers lists the tool's own browser",
+  "session t keeps a tab of its own and loads the page there",
+  "a command works in the session's tab",
+  "the next command puts the session's tab back on show",
+  "wait polls in the session's tab",
+  "close-tab closes the session's tab and shows the earlier one",
   "doctor",
   "quit ends the tool's own browser"
  ]
