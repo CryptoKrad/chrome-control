@@ -8,8 +8,10 @@ What the measurements in [docs/research/background-2026-11-14.md](../docs/resear
 | `launch.mjs <name> [chrome flags]` | Starts a lab Chrome behind the front app and prints its pid and temp profile. |
 | `lab.mjs <pid> state` | Prints each window's title beside what its tree says, the front app and the window order. |
 | `step.mjs <pid> <steps>` | Runs presses, values, keys and window moves, and prints the state after each. The step forms are in its first line. |
-| `e2e.mjs` | Every command of the tool, end to end, in a browser of its own. Checks the front app never changed, then deletes the profile. |
-| `proofs.py` | Takes each guard out of `chrome-control.mjs` in turn. `node --test` must fail every time. |
+| `e2e.mjs [--app chrome\|brave]` | Every command of the tool and a steps file, end to end, in a browser of its own. Checks the front app never changed, quits the browser with `quit`, deletes the profile, and writes `docs/research/e2e-<date>-<app>.json`. A browser's row in the table gets its `measured` date only after this passes. |
+| `steps/lab.json` | The lab page as a steps file, for `run`. |
+| `site/fields.html` | The cases of the 2026-12-08 readings: a long paragraph with a quote, a help paragraph that names Touch ID, a password field that holds a value, a page dialog with a Close button. |
+| `proofs.py` | Takes each guard out of `chrome-control.mjs` in turn, on a temp copy, several at once. `node --test` must fail every time. |
 
 ```sh
 python3 -m http.server 8765 --bind 127.0.0.1 --directory lab/site &   # launch.mjs opens this address
@@ -17,7 +19,7 @@ node lab/launch.mjs a                                    # case 1: note the fron
 node lab/lab.mjs <pid> state                             # cases 4 to 7: title against tree
 node lab/step.mjs <pid> 'press|lab|AXButton|Sync view' 'wait|2' show
 node lab/launch.mjs b --disable-backgrounding-occluded-windows   # case 7
-node lab/e2e.mjs                                         # serves the page itself, on 8799
+node lab/e2e.mjs [--app brave]                           # serves the page itself, on 8799
 python3 lab/proofs.py                                    # run with a clean tree
 ```
 

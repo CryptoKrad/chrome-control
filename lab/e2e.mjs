@@ -33,6 +33,10 @@ try {
   sleep(4);
   step("read prints short lines", cc("read"), 0, 'button "Sync view"');
   step("find", cc("find", "sync view"), 0, 'button "Sync view"');
+  // Brave dropped the first action after its launch, and cua-driver said "suspected_noop" (measured 2026-12-08, twice):
+  // a first press on a button that only sets a text, so the checks below see what the tool does, not that warm-up
+  const first = cc("press", "Frame view", "button");
+  step(`the first press after the launch${first.out.includes("did nothing") ? " (cua-driver suspected it did nothing, and said so)" : ""}`, first, 0);
   step("press prints what changed", cc("press", "Sync view", "button"), 0, '"view sync"');
   step("fill fires input and change", cc("fill", "Plain field", "hello"), 0, '"events input,change value=hello"');
   step("type sends real keys", cc("type", "Search box", "query one"), 0, 'textfield "Search box" = "query one"');

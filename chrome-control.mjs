@@ -20,7 +20,7 @@ export const MEASURED_DRIVER = "0.24.0";   // every reading in docs/research was
  *  a row without one is refused. Edge, Arc and Chromium are not installed here, so no row is guessed for them. */
 export const APPS = {
   chrome: { process: "Google Chrome", bundle: "com.google.Chrome", data: "Google/Chrome", title: " - Google Chrome", path: "/Applications/Google Chrome.app", measured: "2026-12-08" },
-  brave: { process: "Brave Browser", bundle: "com.brave.Browser", data: "BraveSoftware/Brave-Browser", title: " - Brave", path: "/Applications/Brave Browser.app", measured: null },
+  brave: { process: "Brave Browser", bundle: "com.brave.Browser", data: "BraveSoftware/Brave-Browser", title: " - Brave", path: "/Applications/Brave Browser.app", measured: "2026-12-08" },
 };
 let APP = APPS.chrome;
 const keyOf = (row) => Object.keys(APPS).find((k) => APPS[k] === row);
