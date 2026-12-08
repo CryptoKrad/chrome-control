@@ -68,7 +68,10 @@ export function ownChrome(procs) {
   return own.length === 1 ? own[0].pid : null;
 }
 
-const TAB_NOTE = / - (?:Memory usage|Inactive tab) - .*$/;   // Chrome adds these to a tab's name, and for a moment to the window's
+// The notes Chrome adds after a tab's title in its accessible name, and for a moment in the window's (Chromium's tab
+// label formats). Measured: Memory usage and Inactive tab (2026-11-14); High memory usage and Network error (2026-12-07).
+const NOTES = [" - Memory usage - ", " - High memory usage - ", " - Inactive tab", " - Network error"];
+const TAB_NOTE = / - (?:(?:High memory|Memory) usage - .*|Inactive tab(?: - .*)?|Network error)$/;
 
 /** The page title in a Chrome window's accessibility title ("<page> - Google Chrome - <person> (<profile>)"). */
 export const pageOf = (windowTitle) => { const i = windowTitle.lastIndexOf(" - Google Chrome"); return (i < 0 ? windowTitle : windowTitle.slice(0, i)).replace(TAB_NOTE, ""); };
@@ -196,7 +199,7 @@ export function rowOf(markdown, text) {
 /** The tab strip's entry for a page title (Chrome labels a tab "<title> - Memory usage …" or "<title> - Inactive
  *  tab …"); null when none or several, so a tab is closed only by a title that is on one tab. */
 export function tabOf(markdown, title) {
-  const hits = markdown.split("\n").filter((l) => [" - Memory usage", " - Inactive tab"].some((s) => l.includes(`AXRadioButton "${title}${s}`)));
+  const hits = markdown.split("\n").filter((l) => ['"', ...NOTES].some((s) => l.includes(`AXRadioButton "${title}${s}`)));
   return hits.length === 1 ? Number(/\[(\d+)\]/.exec(hits[0])[1]) : null;
 }
 
@@ -216,9 +219,19 @@ export function stripOf(markdown) {
 /** The Apple Events window that is this accessibility window. The two share no id, and Chrome's windows can share a
  *  title and a frame, so it is the one with this page's title and this strip of tabs; null when none or several. */
 export function eventWindowOf(windows, page, strip) {
-  const same = (a, b) => a === b || sameTitle(a, b) || sameTitle(b, a);
-  const hits = windows.filter((w) => same(w.name, page) && w.tabs.length === strip.length && w.tabs.every((t, i) => same(t.title, strip[i].title) || !t.title || !strip[i].title));
+  const hits = windows.filter((w) => sameTab(w.name, page) && w.tabs.length === strip.length && w.tabs.every((t, i) => sameTab(t.title, strip[i].title)));
   return hits.length === 1 ? hits[0] : null;
+}
+
+/** Whether a title from Apple Events and a name from the accessibility tree are one tab's. An empty one matches; else
+ *  they are equal, or one is the other cut short by Chrome ("…"), or the tree's name carries a note Chrome adds after
+ *  " - " (Network error, High memory usage, measured 2026-12-07), or the tree cut the name at the title's first double
+ *  quote, which it prints unescaped (measured 2026-12-07). A name longer than the title by other text is another tab. */
+export function sameTab(title, name) {
+  if (!title || !name || title === name || sameTitle(title, name) || sameTitle(name, title)) return true;
+  if (name.startsWith(`${title} - `)) return true;
+  const q = title.indexOf('"');
+  return q >= 0 && name === title.slice(0, q);
 }
 
 /** Whether the tree holds this tab's page: the check that a command is about to act in its own tab. A title that only

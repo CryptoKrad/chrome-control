@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { stripOf, eventWindowOf, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE } from "./chrome-control.mjs";
+import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE } from "./chrome-control.mjs";
 
 const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
 const tree = [
@@ -370,6 +370,41 @@ test("a window is matched to Apple Events by title and tabs, and two that look t
   assert.equal(eventWindowOf([same, other], "Docs", strip).id, "w1");
   assert.equal(eventWindowOf([same, { ...same, id: "w3" }], "Docs", strip), null, "never a guess between two equal windows");
   assert.equal(eventWindowOf([other], "Docs", strip), null);
+});
+
+// Measured 2026-12-07 in a window of 31 tabs and one of 11: each was refused ("cannot be told from another window")
+// because one tab's name carried a note the tool did not know, or a title held a double quote the tree prints unescaped.
+const notedTree = [
+  '- [0] AXWindow "Feed - Google Chrome - Sam (Work)"',
+  '  - [3] AXRadioButton "Docs - Network error" (Docs - Network error) [actions=[press,showmenu]]',
+  '  - [5] AXRadioButton "Feed - High memory usage - 838 MB" (Feed - High memory usage - 838 MB) [actions=[press,showmenu]]',
+  '  - [7] AXRadioButton "Post: "we have a while" / X - Memory usage - 50 MB" (Post: "we have a while" / X - Memory usage - 50 MB) [actions=[press,showmenu]]',
+].join("\n");
+
+test("a tab is one tab with a note Chrome adds after its title, or with its name cut at a double quote", () => {
+  assert.equal(sameTab("Docs", "Docs - Network error"), true);
+  assert.equal(sameTab("Feed", "Feed - High memory usage - 838 MB"), true);
+  assert.equal(sameTab('Post: "we have a while" / X', "Post: "), true, "the tree cut the name at the first quote");
+  assert.equal(sameTab("Docs", "Docs2"), false, "a longer title is another tab");
+  assert.equal(sameTab("Docs", "Doc"), false);
+  assert.equal(sameTab('Say "hi"', "Say hi"), false, "only a cut at the quote itself");
+  assert.equal(sameTab("", "Docs"), true, "an empty title says nothing");
+  assert.equal(pageOf("Feed - High memory usage - 838 MB - Google Chrome - Sam (Work)"), "Feed");
+  assert.equal(pageOf("Docs - Network error - Google Chrome - Sam (Work)"), "Docs");
+  assert.equal(pageOf("Mail - Inactive tab - Google Chrome - Sam (Work)"), "Mail");
+});
+
+test("a window whose tabs carry new notes or quoted titles is matched, and two equal ones still are not", () => {
+  const strip = stripOf(notedTree);
+  assert.deepEqual(strip.map((t) => t.title), ["Docs", "Feed", "Post: "]);
+  const w = { id: "w1", name: "Feed", tabs: [{ id: "1", title: "Docs" }, { id: "2", title: "Feed" }, { id: "3", title: 'Post: "we have a while" / X' }] };
+  assert.equal(eventWindowOf([w], "Feed", strip).id, "w1");
+  assert.equal(eventWindowOf([w, { ...w, id: "w2" }], "Feed", strip), null, "never a guess between two equal windows");
+  assert.equal(eventWindowOf([{ ...w, tabs: [w.tabs[0], { id: "2", title: "Feeds" }, w.tabs[2]] }], "Feed", strip), null, "another tab is another window");
+  assert.equal(eventWindowOf([{ ...w, name: "Mail" }], "Feed", strip), null, "a window of another name is another window");
+  assert.equal(tabOf(notedTree, "Docs"), 3, "a tab with a network error can be closed by its title");
+  assert.equal(tabOf(notedTree, "Feed"), 5, "and one with high memory usage");
+  assert.equal(tabOf('  - [9] AXRadioButton "Plain" [actions=[press]]', "Plain"), 9, "and one with no note");
 });
 
 test("a command acts in its tab only when the tree holds that tab's page", () => {
