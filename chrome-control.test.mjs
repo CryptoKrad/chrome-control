@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, shownName, ownerStepOf, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE,
   pageLines, secretOf, SECRET_FIELD, labelled, treeOf, elementsOf, cutOf, answerOf, refusalOf, doneOf, APPS, userDataDirOf, mainOf, ownBrowserOf, browserList,
-  claimsOf, homeOf, envOf, planOf, runSteps, StepRefusal, argsOf, VERSION, EXIT, unmeasured } from "./chrome-control.mjs";
+  claimsOf, homeOf, envOf, planOf, runSteps, StepRefusal, argsOf, VERSION, EXIT, unmeasured, around } from "./chrome-control.mjs";
 
 const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
 const tree = [
@@ -682,6 +682,15 @@ test("a run stops at the first step that fails, with that step's exit code, and 
   assert.deepEqual(go([0, 0, 0]).rows.map((r) => [r.id, r.code]), [["a", 0], ["b", 0], ["c", 0]], "one row for each step taken");
 });
 
+test("a long hit of find and wait is printed around the match, so the reader sees what was found", () => {
+  const line = `"She said "stop here" and ${"went on ".repeat(40)}far-away-marker and more"`;
+  const hit = around(line, "far-away-marker");
+  assert.ok(hit.length <= 160 && hit.includes("far-away-marker") && hit.startsWith("…"), hit);
+  assert.equal(around(line, "she said"), `${line.slice(0, 159)}…`, "a match before the cut prints the opening");
+  assert.equal(around("short line", "x"), "short line");
+  assert.ok(around(`${"a".repeat(300)}end`, "end").endsWith("aend"), "a match at the end has no trailing …");
+});
+
 test("the walk's cut is said, and find and wait search whole lines", () => {
   assert.match(cutOf({ tree_markdown: '- [0] AXWindow "A"\n⚠️  AX tree truncated at 4000 nodes (app has a very large accessibility tree' }), /read the first 4000 elements/);
   assert.match(cutOf({ tree_markdown: "", elements: [{ depth: 25 }] }), /depth 25/);
@@ -814,6 +823,7 @@ test("command paths, run whole: find and wait search whole lines, read --raw is 
     elements: [{ element_index: 9, depth: 1, role: "AXWebArea", label: "Lab" }, { element_index: 12, depth: 2, role: "AXLink", label: 'Say "hi" link' }] }));
   const f = m.run(["find", "far-away-marker", ...B]);
   assert.equal(f.code, 0, f.out);
+  assert.match(f.out, /^….*far-away-marker/m, "the hit shows the match");
   assert.equal(m.run(["wait", "far-away-marker", "2", ...B]).code, 0);
   assert.ok(m.run(["read", "--raw", ...B]).out.includes("far-away-marker"));
   const j = JSON.parse(m.run(["read", "--json", ...B]).out);

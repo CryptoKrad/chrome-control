@@ -180,7 +180,7 @@ export const userDataDirOf = (args = "") => /--user-data-dir=(.+?)(?= --|$)/.exe
 /** Whether a process is a browser's main process: the program of the app itself ("Google Chrome.app/Contents/MacOS/
  *  Google Chrome"), not a helper inside it ("Google Chrome Helper (Renderer)" also carries the data folder) and not
  *  another app whose name begins the same ("Google Chrome Canary"). */
-export const mainOf = (row, args = "") => { const p = row.process.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return new RegExp(`/${p}\\.app/Contents/MacOS/${p}(?= |$)`).test(args); };
+export const mainOf = (row, args = "") => { const p = row.process.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return new RegExp(`/${p}\\.app/Contents/MacOS/${p}`).test(args); };
 
 /** The one main process of any browser in the table that runs on exactly this data folder, as { pid, app }; null when
  *  none or several. `quit` and `--browser` reach a browser of the tool's own only this way. */
@@ -458,6 +458,16 @@ export function compact(markdown, ui = false, cut = 160) {
   return out;
 }
 
+/** A long line as `find` and `wait` print it: cut at 160 characters, and around the match when the match lies past the
+ *  cut, so the reader sees what was found. */
+export function around(line, needle = "", width = 160) {
+  if (line.length <= width) return line;
+  const at = needle ? line.toLowerCase().indexOf(needle.toLowerCase()) : -1;
+  if (at < 0 || at + needle.length <= width - 1) return `${line.slice(0, width - 1)}…`;
+  const last = line.length - (width - 1), from = Math.min(Math.max(0, at - 40), last);
+  return from === last ? `…${line.slice(from)}` : `…${line.slice(from, from + width - 2)}…`;
+}
+
 /** The page's elements for a script, whole and unescaped: index, depth, role, label, value. From cua-driver's
  *  structured elements, in the same page scope as every page read (`ui`: the rest of the window, without the menus). */
 export function elementsOf(answer, ui = false) {
@@ -696,7 +706,6 @@ function doctor(kept, browser, json) {
     return bad.length ? fail(bad.map((c) => c.message).join("; "), bad.map((c) => c.hint).filter(Boolean).join("; ") || "cua-driver permissions grant") : pass(`${h.checks.length} driver checks pass (Accessibility, Screen Recording, the session)`);
   });
   else skip("driver health", true, "no cua-driver");
-  check("browser kind", true, () => (APP.measured ? pass(`${APP.process}, measured ${APP.measured}`) : fail(`${APP.process} is not measured yet`, `node lab/e2e.mjs --app ${keyOf(APP)}`)));
   check("claims", false, () => pass(`windows, tabs and the lock are kept in ${CLAIMS}, the same for every shell`));
   check("e2e", false, () => {
     const dir = new URL("./docs/research/", import.meta.url).pathname, k = keyOf(APP);
@@ -706,6 +715,7 @@ function doctor(kept, browser, json) {
   let p = null;
   if (driver.status === "pass") check("windows", true, () => { p = profileWindows(browser); const n = p.all.length; return pass(`${APP.process} pid ${p.pid}: ${n} window${n === 1 ? "" : "s"}, ${p.windows.length} of ${p.dir}`); });
   else skip("windows", true, "no cua-driver");
+  check("browser kind", true, () => { const why = unmeasured(APP); return why ? fail(why) : pass(`${APP.process}, ${APP.measured ? `measured ${APP.measured}` : "in its lab run"}`); });   // after the window, which tells the app of a browser of the tool's own
   if (p) {
     const n = p.all.length;
     check("flag", false, () => (p.flag ? pass(`${FLAG}: on. A covered window stays live.`) : { status: "fail", message: `${FLAG}: off. A window fully under another window of this browser is hidden to it and refused here.`, hint: `quit ${APP.process}, then: open -a "${APP.process}" --args ${FLAG}` }));
@@ -1051,7 +1061,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     writeFileSync(envFile, withEnv(existsSync(envFile) ? readFileSync(envFile, "utf8") : "", a, value), { mode: 0o600 });
     console.log(`${a} written to .env (${value.length} characters, not printed)`); process.exit(0);
   }
-  const holds = () => compact(s.tree_markdown, ui, 0).filter((l) => l.toLowerCase().includes(String(a).toLowerCase())).map((l) => { const x = l.trim(); return x.length > 160 ? `${x.slice(0, 159)}…` : x; });   // the whole lines are searched; a hit prints cut
+  const holds = () => compact(s.tree_markdown, ui, 0).filter((l) => l.toLowerCase().includes(String(a).toLowerCase())).map((l) => around(l.trim(), String(a)));   // the whole lines are searched; a long hit prints around the match
   if (cmd === "wait") {   // bounded: 20 s unless told, never past 300
     const limit = Math.min(Number(b) || 20, 300);
     for (let waited = 0; ; waited += 2) {

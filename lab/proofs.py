@@ -67,7 +67,7 @@ MUTATIONS = [
     ("ownerStepOf: a dialog's long text is not a prompt", "if (/^(?:Sheet|Dialog)$/.test(m[2])) dialog = d;", ""),
     ("ownerStepOf: French prompts are not read", "|saisissez votre mot de passe", ""),
     ("SECRET_FIELD: an API key field is filled", "|api key", ""),
-    ("secretOf: a field of bullets is filled", ' || /= "\\u2022+"/.test(line)', ""),
+    ("secretOf: a field of bullets is filled", ' || /= "•+"/.test(line)', ""),
     ("secretOf: a secure text field is filled", " || /\\] AXSecureTextField\\b/.test(line)", ""),
     ("secretOf: the field's own label is not read", "|| SECRET_FIELD.test(own) ", ""),
     ("fill and type do not check the field they found", '(cmd === "fill" || cmd === "type") && secretOf(a, lineOf(scope, idx))', "false && secretOf(a, lineOf(scope, idx))"),
@@ -97,7 +97,8 @@ MUTATIONS = [
     ("run: an unknown verb is run", "const arity = Object.hasOwn(STEP_VERBS, verb) ? STEP_VERBS[verb] : null;", "const arity = STEP_VERBS[verb] ?? [0, 9];"),
     ("run --check acts", 'if (flags.has("--check")) {', "if (false) {"),
     # the browser table and the tool's own browsers (CC-11, CC-16)
-    ("mainOf: an app whose name begins the same is the browser", "/Contents/MacOS/${p}(?= |$)`", "/Contents/MacOS/${p}`"),
+    ("mainOf: an app whose name begins the same is the browser", "/${p}\\\\.app/Contents/MacOS/", "/Contents/MacOS/"),
+    ("find and wait print a long hit cut before the match", "if (at < 0 || at + needle.length <= width - 1) return", "if (true) return"),
     ("ownBrowserOf: a folder that begins the same is the browser", "mainOf(row, p.args) && userDataDirOf(p.args) === dir)", "mainOf(row, p.args) && (userDataDirOf(p.args) ?? \"\").startsWith(dir))"),
     ("unmeasured: a browser with no lab run is driven", "!row.measured && !env.CHROME_CONTROL_UNMEASURED ?", "false ?"),
     ("labelled: any name is put in quotes", "return name && m[3].includes(`(${name})`) ?", "return name ?"),
