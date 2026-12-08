@@ -32,33 +32,53 @@ exit: 0 done, 1 refused, 2 your step (password, passkey), 3 the page is hidden o
 const SECRET_FIELD = /password|passcode|\bpin\b|one-time|verification code|2-step/i;
 export const OWNER_STEP = /enter your password|complete sign-in using your passkey|touch id|verify it.s you|2-step verification/i;
 
-/** Whether a window's accessibility title is the profile's. Chrome ends it "- Google Chrome - <who>": the signed-in
- *  name with the profile's name in brackets ("Sam (Work)", measured), or the profile's name alone. With one profile,
- *  Chrome may name no one (`only`). */
-export function ofProfile(title = "", profileName, only = false) {
+/** Whether a window's accessibility title is the profile's. Chrome ends it "- Google Chrome - <shown>", the name that
+ *  `shownName` gives, and only an exact match counts: two profiles may share a name, and then one shows "Sam (Work)"
+ *  and the other "Work" (measured 2026-12-07, docs/research/profile-names-2026-12-07.md). With one profile, Chrome may
+ *  name no one (`only`). */
+export function ofProfile(title = "", shown, only = false) {
   const i = title.lastIndexOf(" - Google Chrome - ");
   if (i < 0) return only && title.endsWith(" - Google Chrome");
-  const who = title.slice(i + " - Google Chrome - ".length);
-  return who === profileName || who.endsWith(`(${profileName})`);
+  return title.slice(i + " - Google Chrome - ".length) === shown;
 }
 
 /** The profile's one window; null when it has none or several. */
-export function windowOf(windows, profileName, only = false) {
-  const hits = windows.filter((w) => ofProfile(w.title, profileName, only));
+export function windowOf(windows, shown, only = false) {
+  const hits = windows.filter((w) => ofProfile(w.title, shown, only));
   return hits.length === 1 ? hits[0] : null;
 }
 
-/** The profile folder and display name to work in: the folder named, or the only profile Chrome has (Local State's
- *  profile.info_cache). Null when the folder is not Chrome's, or none is named and Chrome has several. */
-export function profileOf(infoCache = {}, dir = "") {
-  const dirs = Object.keys(infoCache), d = dir || (dirs.length === 1 ? dirs[0] : "");
-  return infoCache[d] ? { dir: d, name: infoCache[d].name, only: dirs.length === 1 } : null;
+/** The name Chrome shows for a profile at the end of a window's title, by Chromium's rule
+ *  (ProfileAttributesEntry::GetNameToDisplay): the signed-in given name (else the full name); then the profile's own
+ *  name in brackets, unless the two are the same, or the profile's name is one Chrome gave ("Person 1") and no other
+ *  profile shows the same given name. The profile's name alone when no one is signed in. Null for no such profile. */
+export function shownName(infoCache = {}, dir = "") {
+  const gaiaOf = (e) => e?.gaia_given_name || e?.gaia_name || "";
+  const e = infoCache[dir];
+  if (!e) return null;
+  const local = e.name ?? "", gaia = gaiaOf(e);
+  if (!gaia) return local;
+  if (gaia.toLowerCase() === local.toLowerCase()) return gaia;
+  if (!e.is_using_default_name) return `${gaia} (${local})`;
+  const twin = Object.entries(infoCache).some(([d, o]) => d !== dir && gaiaOf(o) === gaia && (gaia.toLowerCase() === (o.name ?? "").toLowerCase() || o.is_using_default_name));
+  return twin ? `${gaia} (${local})` : gaia;
 }
 
-/** One line per profile: the folder OWNER_CHROME_PROFILE takes, the name Chrome shows, and the account signed in to it
- *  ("-" when none), so the profile that holds a sign-in is chosen by that account and not guessed from a name. */
+/** The profile to work in: the folder named, or the only profile Chrome has (Local State's profile.info_cache), with
+ *  the name it shows in window titles and the other folders that show the same name (`twins`: their windows cannot be
+ *  told apart). Null when the folder is not Chrome's, or none is named and Chrome has several. */
+export function profileOf(infoCache = {}, dir = "") {
+  const dirs = Object.keys(infoCache), d = dir || (dirs.length === 1 ? dirs[0] : "");
+  if (!infoCache[d]) return null;
+  const shown = shownName(infoCache, d);
+  return { dir: d, name: infoCache[d].name, shown, only: dirs.length === 1, twins: dirs.filter((o) => o !== d && shownName(infoCache, o) === shown) };
+}
+
+/** One line per profile: the folder OWNER_CHROME_PROFILE takes, the profile's name, the account signed in to it ("-"
+ *  when none) and the name its windows show, so the profile that holds a sign-in is chosen by that account and not
+ *  guessed from a name. */
 export function profilesOf(infoCache = {}) {
-  return Object.entries(infoCache).map(([dir, p]) => `${dir} | ${p.name ?? ""} | ${p.user_name || "-"}`);
+  return Object.entries(infoCache).map(([dir, p]) => `${dir} | ${p.name ?? ""} | ${p.user_name || "-"} | shows "${shownName(infoCache, dir)}"`);
 }
 
 /** The owner's own Chrome among the running ones: an automation Chrome (Playwright, Puppeteer, an agent's browser)
@@ -376,21 +396,22 @@ function profileWindows(browser) {
   const state = JSON.parse(readFileSync(path.join(homedir(), "Library/Application Support/Google/Chrome/Local State"), "utf8"));
   const p = profileOf(state.profile?.info_cache, process.env.OWNER_CHROME_PROFILE);
   if (!p) throw new Error(process.env.OWNER_CHROME_PROFILE ? `Chrome has no profile folder "${process.env.OWNER_CHROME_PROFILE}"` : "Chrome has several profiles: set OWNER_CHROME_PROFILE to one folder (`profiles` lists them)");
-  const { dir, name, only } = p;
+  if (p.twins.length) throw new Error(`${p.dir} and ${p.twins.join(", ")} both show as "${p.shown}" in window titles, so their windows cannot be told apart: give one of them another name in Chrome (its profile menu, Edit), then run this again`);
+  const { dir, shown, only } = p;
   const pid = ownChrome(procs);
   if (!pid) throw new Error("not one Chrome without its own --user-data-dir is running");
   const all = (cua("list_windows", { pid }).windows ?? []).filter((x) => x.title);
   const windows = all.map((x) => ({
     window_id: x.window_id,
     title: (/AXWindow "([^"]*)"/.exec(cua("get_window_state", { pid, window_id: x.window_id, include_screenshot: false, max_elements: 1 }).tree_markdown ?? "") ?? [])[1],
-  })).filter((w) => ofProfile(w.title, name, only));
-  return { dir, pid, name, only, windows, all, flag: procs.find((x) => x.pid === pid).args.includes(FLAG) };
+  })).filter((w) => ofProfile(w.title, shown, only));
+  return { dir, pid, name: shown, only, windows, all, flag: procs.find((x) => x.pid === pid).args.includes(FLAG) };
 }
 
 // the front app as "<pid> <name>": two Chromes share a name, so the pid is what tells them apart
 const front = () => execFileSync("lsappinfo", ["info", "-only", "pid,name", execFileSync("lsappinfo", ["front"], { encoding: "utf8" }).trim()], { encoding: "utf8" }).replace(/"\w+"=/g, "").replace(/\s+/g, " ").trim();
 
-function snapshot(t) {
+function snapshot(t, ownerStep = "The page asks for your password or passkey: that step is yours.") {
   let s;
   for (let waited = 0; ; waited += 2) {   // Chrome builds a page's tree only once it is asked: a new browser's first reads come back empty for some seconds
     s = cua("get_window_state", { pid: t.pid, window_id: t.window_id, include_screenshot: false, max_elements: 4000 });
@@ -398,7 +419,7 @@ function snapshot(t) {
     if (waited >= 8 || compact(s.tree_markdown).length) break;
     sleep(2);
   }
-  if (OWNER_STEP.test(s.tree_markdown)) { console.log("The page asks for your password or passkey: that step is yours."); process.exit(2); }
+  if (OWNER_STEP.test(s.tree_markdown)) { console.log(ownerStep); process.exit(2); }
   return s;
 }
 
@@ -547,7 +568,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
       const h = holder(p.pid, Number(a));
       if (h && !mine(h)) refuse(`window ${a} is kept whole by session ${h.session} (${h.cwd}); \`release\` there, or pick another window`);
       if (h) refuse(`this session keeps window ${a} whole; \`release\` first`);
-      const t = { ...p, window_id: Number(a) }, here = { pid: t.pid, window_id: t.window_id }, s = snapshot(t);
+      const t = { ...p, window_id: Number(a) }, here = { pid: t.pid, window_id: t.window_id }, s = snapshot(t, `The active tab of window ${a} asks for a password or passkey, so someone may be signing in there: no tab was opened, since each command shows its tab in that window for a moment. That sign-in is the owner's step; or pick another window.`);
       const win = eventWindowOf(eventWindows(t.pid), titleOf(s), stripOf(s.tree_markdown));
       if (!win) refuse(`window ${a} cannot be told from another window with the same title and tabs; open a page in it first`);
       const add = elementOf(s.tree_markdown, "New Tab", "AXButton");

@@ -42,6 +42,15 @@ MUTATIONS = [
     ("TAB_NOTE: a network error stays in the title", "|Network error)$/", ")$/"),
     ("NOTES: high memory usage is not a note", '" - High memory usage - ", ', ""),
     ("tabOf: a tab with no note is not found", "['\"', ...NOTES]", "NOTES"),
+    ("ofProfile: a window whose name ends in the profile's name in brackets is taken (the 0.4.1 rule)", 'return title.slice(i + " - Google Chrome - ".length) === shown;', 'return title.slice(i + " - Google Chrome - ".length) === shown || title.endsWith(`(${shown})`);'),
+    ("shownName: the full name is asked before the given name", "e?.gaia_given_name || e?.gaia_name", "e?.gaia_name || e?.gaia_given_name"),
+    ("shownName: a given name that is the profile's name shows twice", "if (gaia.toLowerCase() === local.toLowerCase()) return gaia;", ""),
+    ("shownName: the same name in another case shows twice", "if (gaia.toLowerCase() === local.toLowerCase())", "if (gaia === local)"),
+    ("shownName: a name the person chose is not shown", "if (!e.is_using_default_name) return `${gaia} (${local})`;", ""),
+    ("shownName: another profile with the same given name is not asked", "return twin ? `${gaia} (${local})` : gaia;", "return gaia;"),
+    ("profileOf: two profiles that show the same name are not told", "twins: dirs.filter((o) => o !== d && shownName(infoCache, o) === shown)", "twins: []"),
+    ("profileWindows: two profiles that show the same name are acted in", "if (p.twins.length) throw new Error(", "if (false) throw new Error("),
+    ("profileWindows: windows are matched by the profile's own name", "})).filter((w) => ofProfile(w.title, shown, only));", "})).filter((w) => ofProfile(w.title, p.name, only));"),
 ]
 if subprocess.run(["node", "--test"], capture_output=True).returncode != 0:
     sys.exit("the tests fail before any guard is removed: fix that first")

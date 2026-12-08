@@ -64,7 +64,7 @@ The Claude in Chrome column quotes Anthropic's own pages, read on 2026-11-14. Th
 
 ## How it works
 1. **It finds the Chrome to work in.** Your own is the Chrome process started without `--user-data-dir`; Playwright, Puppeteer and agent browsers start Chrome with one. A browser of its own is the process on its folder under `~/.chrome-control/browsers/`. It never addresses Chrome by name or bundle id, which reached the wrong Chrome when measured.
-2. **It finds the window.** In your own Chrome it takes windows of one profile, by the accessibility title `… - Google Chrome - <name> (<profile>)`. You keep one with `use <id>`.
+2. **It finds the window.** In your own Chrome it takes windows of one profile, by the name Chrome shows at the end of the window's accessibility title: `… - Google Chrome - Sam (Work)`, or `Work` alone when no one is signed in or the given name is the profile's name. The tool works that name out by Chrome's own rule and takes only an exact match, because two profiles may share a name. When two profiles show the same name, it refuses: give one of them another name in Chrome. You keep one window with `use <id>`.
 3. **It reads** the window's accessibility tree through [cua-driver](https://github.com/trycua/cua) and prints it as short lines.
 4. **It acts on one element.** `press`, `fill` and `type` find the single element with that exact label. A role, or the text of a table row, narrows the search. cua-driver performs the action on that element without raising the window.
 5. **It checks the page is live.** Chrome pauses a page whose window sits fully under another window of the same Chrome: the tree stops and animations wait, while presses still land unseen. The tool works that out from the windows' frames and order and refuses to act in such a window. Once paused, the page stays paused while another app's window lies over it, even after the cover or the window moves (measured 2026-11-17). So the cures are `open`, the start flag that `doctor` names, or a browser of the tool's own (`launch`).
@@ -98,7 +98,7 @@ You need macOS 14 or later, Google Chrome and Node 22 or later.
 
 ## Set up
 **Your own Chrome:**
-- **Pick a profile.** With one profile there is nothing to set. Otherwise set `OWNER_CHROME_PROFILE` to the profile's folder name, in your environment or in a `.env` file in the folder you run the tool from (`OWNER_CHROME_PROFILE="Profile 1"`). `chrome-control profiles` lists every folder with the account signed in to it; choose by the account that holds the sign-in you need.
+- **Pick a profile.** With one profile there is nothing to set. Otherwise set `OWNER_CHROME_PROFILE` to the profile's folder name, in your environment or in a `.env` file in the folder you run the tool from (`OWNER_CHROME_PROFILE="Profile 1"`). `chrome-control profiles` lists every folder with the account signed in to it and the name its windows show; choose by the account that holds the sign-in you need.
 - **Keep one window.** `windows` lists the profile's windows, and `use <id>` keeps one. The choice is saved in `.local/chrome-control.json`. Keep `.env` and `.local/` out of git.
 - **Keep covered windows live (optional, once).** Quit Chrome, then start it with `open -a "Google Chrome" --args --disable-backgrounding-occluded-windows`. `doctor` shows whether the flag is on.
 
@@ -127,7 +127,7 @@ Its profile lives in `~/.chrome-control/browsers/work`. Sign in to what the agen
 | `close-tab ["<title>"]` | Close the one tab with that title. With a kept tab, take no title and close that tab. |
 | `key-to-env <NAME> '<regex>'` | Write the one text on the page that matches into `.env` as `NAME`, without printing it. |
 | `launch <name> [url]` | Start a browser of the tool's own in the background. |
-| `profiles` | List Chrome's profile folders, their names and the account signed in to each. Pick `OWNER_CHROME_PROFILE` from it by the account, not by the name. |
+| `profiles` | List Chrome's profile folders, their names, the account signed in to each and the name its windows show. Pick `OWNER_CHROME_PROFILE` from it by the account, not by the name. |
 | `doctor` | Say what works right now: permissions, the flag, keys, and whether the kept window is live. |
 | `stop` | Stop cua-driver. |
 

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE } from "./chrome-control.mjs";
+import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, shownName, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE } from "./chrome-control.mjs";
 
 const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
 const tree = [
@@ -20,15 +20,18 @@ const tree = [
   '    - [42] AXLink "Learn more" (Learn more)',
 ].join("\n");
 
-test("the profile's window is the one whose title ends with the profile's name; two or none is no window", () => {
+test("the profile's window is the one whose title ends with the name Chrome shows for it; two or none is no window", () => {
   const ws = [{ window_id: 1, title: "Mail - Google Chrome - Alex" }, { window_id: 2, title: "Console - Google Chrome - Sam (Work)" }];
-  assert.equal(windowOf(ws, "Work").window_id, 2);
-  assert.equal(windowOf([...ws, { window_id: 3, title: "X - Google Chrome - Sam (Work)" }], "Work"), null);   // two: no guess
+  assert.equal(windowOf(ws, "Sam (Work)").window_id, 2);
+  assert.equal(windowOf([...ws, { window_id: 3, title: "X - Google Chrome - Sam (Work)" }], "Sam (Work)"), null);   // two: no guess
   assert.equal(windowOf(ws, "Home"), null);
   // a profile with no one signed in is named alone; with one profile, Chrome may name no one
   assert.equal(ofProfile("Mail - Google Chrome - Work", "Work"), true);
-  assert.equal(ofProfile("Mail - Google Chrome - Sam (Work)", "Work"), true);
-  assert.equal(ofProfile("Mail - Google Chrome - Sam (Home)", "Work"), false);
+  assert.equal(ofProfile("Mail - Google Chrome - Sam (Work)", "Sam (Work)"), true);
+  assert.equal(ofProfile("Mail - Google Chrome - Sam (Home)", "Sam (Work)"), false);
+  // two profiles named "Work" (measured 2026-12-07): one shows "Sam (Work)", the other, whose given name is "Work", shows "Work"
+  assert.equal(ofProfile("Mail - Google Chrome - Sam (Work)", "Work"), false);
+  assert.equal(ofProfile("Mail - Google Chrome - Work", "Sam (Work)"), false);
   assert.equal(ofProfile("Mail - Google Chrome - Network", "Work"), false);   // a name that only ends like it
   assert.equal(ofProfile("Mail - Google Chrome", "Work"), false);
   assert.equal(ofProfile("Mail - Google Chrome", "Work", true), true);
@@ -37,19 +40,43 @@ test("the profile's window is the one whose title ends with the profile's name; 
 
 test("the profile is the folder named, or the only one Chrome has; several and none named is no profile", () => {
   const cache = { Default: { name: "Person 1" }, "Profile 1": { name: "Work" } };
-  assert.deepEqual(profileOf(cache, "Profile 1"), { dir: "Profile 1", name: "Work", only: false });
+  assert.deepEqual(profileOf(cache, "Profile 1"), { dir: "Profile 1", name: "Work", shown: "Work", only: false, twins: [] });
   assert.equal(profileOf(cache, ""), null);
   assert.equal(profileOf(cache, "Profile 9"), null);
-  assert.deepEqual(profileOf({ Default: { name: "Person 1" } }, undefined), { dir: "Default", name: "Person 1", only: true });
+  assert.deepEqual(profileOf({ Default: { name: "Person 1" } }, undefined), { dir: "Default", name: "Person 1", shown: "Person 1", only: true, twins: [] });
   assert.equal(profileOf(undefined, "Default"), null);
+});
+
+test("the name a profile shows in window titles follows Chrome's rule, and profiles that show the same name are told", () => {
+  // measured 2026-12-07 (names changed): two profiles named "Work"; the given name of one is "Sam", of the other "Work"
+  const cache = { "Profile 1": { name: "Work", gaia_given_name: "Sam", gaia_name: "Sam Lee", is_using_default_name: false },
+    "Profile 16": { name: "Work", gaia_given_name: "Work", gaia_name: "Work Lee", is_using_default_name: false } };
+  assert.equal(shownName(cache, "Profile 1"), "Sam (Work)");
+  assert.equal(shownName(cache, "Profile 16"), "Work");
+  assert.deepEqual(profileOf(cache, "Profile 1").twins, []);
+  assert.equal(shownName({ a: { name: "Work", gaia_name: "Sam Lee" } }, "a"), "Sam Lee (Work)");   // no given name: the full name
+  assert.equal(shownName({ a: { name: "work", gaia_given_name: "Work" } }, "a"), "Work");   // the same name in another case shows once
+  assert.equal(shownName({ a: { name: "Work" } }, "a"), "Work");   // no one signed in
+  // a name Chrome gave ("Person 1") shows only the given name, unless another profile shows that given name alone or also has a given name
+  const two = { a: { name: "Person 1", gaia_given_name: "Sam", is_using_default_name: true }, b: { name: "Person 2", gaia_given_name: "Sam", is_using_default_name: true } };
+  assert.equal(shownName({ a: two.a }, "a"), "Sam");
+  assert.equal(shownName(two, "a"), "Sam (Person 1)");
+  assert.equal(shownName({ ...two, b: { name: "Sam", gaia_given_name: "Sam", is_using_default_name: false } }, "a"), "Sam (Person 1)");
+  assert.equal(shownName({ ...two, b: { name: "Home", gaia_given_name: "Sam", is_using_default_name: false } }, "a"), "Sam");
+  assert.equal(shownName(cache, "Profile 9"), null);
+  // two profiles that show the same name: their windows cannot be told apart, so the tool refuses and does not guess
+  assert.deepEqual(profileOf({ a: { name: "Work" }, b: { name: "Work" }, c: { name: "Home" } }, "a").twins, ["b"]);
+  assert.match(src, /if \(p\.twins\.length\) throw new Error\(/);
+  assert.match(src, /\)\)\.filter\(\(w\) => ofProfile\(w\.title, shown, only\)\);/);
 });
 
 test("the kept window is used while it is open and the profile's; otherwise the one-window rule", () => {
   const ws = [{ window_id: 431, title: "Mail - Google Chrome - Sam (Work)" }, { window_id: 977, title: "Docs - Google Chrome - Sam (Work)" }];
-  assert.equal(keptWindow(ws, { window_id: 431 }, "Work").window_id, 431);
-  assert.equal(keptWindow(ws, { window_id: 9 }, "Work"), null);   // closed since, and two are open: no guess
-  assert.equal(keptWindow(ws.slice(1), { window_id: 9 }, "Work").window_id, 977);
-  assert.equal(keptWindow([{ window_id: 431, title: "Mail - Google Chrome - Alex" }], { window_id: 431 }, "Work"), null);   // another profile now
+  assert.equal(keptWindow(ws, { window_id: 431 }, "Sam (Work)").window_id, 431);
+  assert.equal(keptWindow(ws, { window_id: 9 }, "Sam (Work)"), null);   // closed since, and two are open: no guess
+  assert.equal(keptWindow(ws.slice(1), { window_id: 9 }, "Sam (Work)").window_id, 977);
+  assert.equal(keptWindow([{ window_id: 431, title: "Mail - Google Chrome - Alex" }], { window_id: 431 }, "Sam (Work)"), null);   // another profile now
+  assert.equal(keptWindow([{ window_id: 431, title: "Mail - Google Chrome - Work" }], { window_id: 431 }, "Sam (Work)"), null);   // a profile of the same name
 });
 
 test("an element is pressed only by a label that is on the page once, and a press can name the role", () => {
@@ -342,7 +369,7 @@ test("with several windows, open tries the new tab page's search box before the 
 
 test("profiles names each folder with the account signed in to it, so the profile is chosen by account", () => {
   const cache = { Default: { name: "Person 1" }, "Profile 1": { name: "Work", user_name: "sam@example.com" }, "Profile 2": { name: "Home", user_name: "" } };
-  assert.deepEqual(profilesOf(cache), ["Default | Person 1 | -", "Profile 1 | Work | sam@example.com", "Profile 2 | Home | -"]);
+  assert.deepEqual(profilesOf(cache), ['Default | Person 1 | - | shows "Person 1"', 'Profile 1 | Work | sam@example.com | shows "Work"', 'Profile 2 | Home | - | shows "Home"']);
   assert.deepEqual(profilesOf(undefined), []);
 });
 
