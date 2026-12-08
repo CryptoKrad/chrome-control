@@ -51,6 +51,9 @@ MUTATIONS = [
     ("profileOf: two profiles that show the same name are not told", "twins: dirs.filter((o) => o !== d && shownName(infoCache, o) === shown)", "twins: []"),
     ("profileWindows: two profiles that show the same name are acted in", "if (p.twins.length) throw new Error(", "if (false) throw new Error("),
     ("profileWindows: windows are matched by the profile's own name", "})).filter((w) => ofProfile(w.title, shown, only));", "})).filter((w) => ofProfile(w.title, p.name, only));"),
+    ("ownerStepOf: Chrome's menus count as a sign-in prompt", "if (/AXMenu/.test(l)) continue;", ""),
+    ("ownerStepOf: a prompt on the page is not found", "if (m) return m[0];", ""),
+    ("snapshot: a window that asks for a password is acted in", "if (ownerStepOf(s.tree_markdown)) { console.log(ownerStep); process.exit(2); }", ""),
 ]
 if subprocess.run(["node", "--test"], capture_output=True).returncode != 0:
     sys.exit("the tests fail before any guard is removed: fix that first")

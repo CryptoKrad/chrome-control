@@ -32,6 +32,19 @@ exit: 0 done, 1 refused, 2 your step (password, passkey), 3 the page is hidden o
 const SECRET_FIELD = /password|passcode|\bpin\b|one-time|verification code|2-step/i;
 export const OWNER_STEP = /enter your password|complete sign-in using your passkey|touch id|verify it.s you|2-step verification/i;
 
+/** The sign-in phrase on the window's page or in one of its dialogs; null when there is none. Chrome's own menus are
+ *  left out: the History and Window menus list tab titles, so one tab titled "Verify it's you" anywhere in Chrome put
+ *  the phrase in every window's tree and stopped every command (measured 2026-12-07,
+ *  docs/research/profile-names-2026-12-07.md). */
+export function ownerStepOf(tree = "") {
+  for (const l of tree.split("\n")) {
+    if (/AXMenu/.test(l)) continue;
+    const m = OWNER_STEP.exec(l);
+    if (m) return m[0];
+  }
+  return null;
+}
+
 /** Whether a window's accessibility title is the profile's. Chrome ends it "- Google Chrome - <shown>", the name that
  *  `shownName` gives, and only an exact match counts: two profiles may share a name, and then one shows "Sam (Work)"
  *  and the other "Work" (measured 2026-12-07, docs/research/profile-names-2026-12-07.md). With one profile, Chrome may
@@ -419,7 +432,7 @@ function snapshot(t, ownerStep = "The page asks for your password or passkey: th
     if (waited >= 8 || compact(s.tree_markdown).length) break;
     sleep(2);
   }
-  if (OWNER_STEP.test(s.tree_markdown)) { console.log(ownerStep); process.exit(2); }
+  if (ownerStepOf(s.tree_markdown)) { console.log(ownerStep); process.exit(2); }
   return s;
 }
 

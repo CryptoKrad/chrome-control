@@ -32,7 +32,13 @@ same as its profile name.
 Each rule has a test with these names as its fixture, and a removal proof in `lab/proofs.py`. Checked live after the
 change: `windows` listed only the chosen profile's window.
 
-## Also seen that day
-`tab <window id>` refused a window whose active tab was a sign-in page that asked for a passkey. The refusal stays.
-Each command of a tab session shows its own tab in that window for a moment, so keys that someone types into the
-sign-in page at that moment could go to the address bar of the session's tab. The message now says which window and why.
+## Also seen that day: the sign-in check read Chrome's menus (0.4.3)
+Every command refused both windows with exit 2, "the page asks for your password or passkey", although neither page
+asked for one. The phrase was in Chrome's menu bar: two menu items (in the History and Window menus, which list tab
+titles) read "Verify it’s you", the title of a sign-in tab elsewhere in Chrome. The menu bar is part of every window's
+tree, so one such tab stopped every command in every window.
+
+0.4.3: `ownerStepOf` looks for the phrase on the window's page and in its dialogs, and leaves out every `AXMenu…`
+line, as the printed view already does. A page or a dialog that asks for a password or passkey still ends the command
+with exit 2. The rule has a test with these menu items as its fixture, and three removal proofs, one of them for the exit
+itself, which had no test before.

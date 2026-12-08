@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, shownName, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE } from "./chrome-control.mjs";
+import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, shownName, ownerStepOf, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE } from "./chrome-control.mjs";
 
 const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
 const tree = [
@@ -68,6 +68,19 @@ test("the name a profile shows in window titles follows Chrome's rule, and profi
   assert.deepEqual(profileOf({ a: { name: "Work" }, b: { name: "Work" }, c: { name: "Home" } }, "a").twins, ["b"]);
   assert.match(src, /if \(p\.twins\.length\) throw new Error\(/);
   assert.match(src, /\)\)\.filter\(\(w\) => ofProfile\(w\.title, shown, only\)\);/);
+});
+
+test("a sign-in phrase on the page or in a dialog is the owner's step; the same words in Chrome's menus are not", () => {
+  // measured 2026-12-07: a tab titled "Verify it’s you" somewhere in Chrome, listed in the History and Window menus
+  const menus = ['- [0] AXApplication "Google Chrome"', "  - [1] AXMenuBar", '    - [2] AXMenuBarItem "History"', "      - [3] AXMenu",
+    '        - [4] AXMenuItem "Verify it’s you"', '    - [5] AXMenuBarItem "Window"', "      - [6] AXMenu", '        - [7] AXMenuItem "Verify it’s you"'].join("\n");
+  const page = ['- [10] AXWindow "Tailscale - Google Chrome - Sam (Work)"', '  - [11] AXWebArea "Tailscale"', '    - [12] AXStaticText = "Log in"'].join("\n");
+  assert.equal(ownerStepOf(`${menus}\n${page}`), null);
+  assert.equal(ownerStepOf(`${menus}\n${page}\n    - [13] AXStaticText = "Verify it’s you"`), "Verify it’s you");   // on the page
+  assert.equal(ownerStepOf(`${page}\n  - [14] AXSheet\n    - [15] AXStaticText = "Use Touch ID to sign in"`), "Touch ID");   // a dialog
+  assert.equal(ownerStepOf('- [1] AXWebArea "Sign in"\n  - [2] AXStaticText = "Enter your password"'), "Enter your password");
+  assert.equal(ownerStepOf(""), null);
+  assert.match(src, /if \(ownerStepOf\(s\.tree_markdown\)\) \{ console\.log\(ownerStep\); process\.exit\(2\); \}/);   // every read stops there
 });
 
 test("the kept window is used while it is open and the profile's; otherwise the one-window rule", () => {

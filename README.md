@@ -71,7 +71,7 @@ The Claude in Chrome column quotes Anthropic's own pages, read on 2026-11-14. Th
 
 ## Rules it keeps
 - **No app is put back in front**, and none is brought forward, with one exception: `open` in your own Chrome with several windows, when the new tab page's search box is not there (its last resort, an Apple Event). If the front app changes during a command, the tool says so and leaves it.
-- **Passwords and passkeys are yours.** A page that asks for one ends the command with exit 2. A field whose label reads like a secret is never filled or typed into.
+- **Passwords and passkeys are yours.** A page or a dialog that asks for one ends the command with exit 2. Chrome's own menus are not read for this, because they list the titles of tabs in every window. A field whose label reads like a secret is never filled or typed into.
 - **One match or nothing.** If a label is on the page twice, or a title is on two tabs, the command is refused, not guessed.
 - **No acting in a paused page or on an old tree.** Both end `press`, `fill`, `type`, `key`, `click`, `wait` and `key-to-env` with exit 3. `read` still prints, with a warning.
 - **A refused key is never sent another way.** When cua-driver refuses a background key, the tool says why. It does not fall back to a foreground key.
