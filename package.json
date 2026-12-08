@@ -1,6 +1,6 @@
 {
   "name": "chrome-control",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "Drive Google Chrome or Brave on macOS from a script or an AI agent, in the background and for few tokens, through Accessibility: no extension, no debugging port, no copied cookies. Steps files make a multi-step process one command. An alternative to Claude in Chrome.",
   "license": "MIT",

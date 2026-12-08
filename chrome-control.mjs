@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { parseEnv } from "node:util";
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.5.1";
 export const FLAG = "--disable-backgrounding-occluded-windows";
 export const MEASURED_DRIVER = "0.24.0";   // every reading in docs/research was made on this cua-driver
 
@@ -44,7 +44,7 @@ export const EXIT = { done: 0, refused: 1, owner: 2, paused: 3, timeout: 4, cant
 export const USAGE = `chrome-control <command> [--session <name>] [--browser <name>] [--app chrome|brave]
   windows                      the profile's windows: id, title, who keeps it
   use <id> [--take]            keep that window for this session; release gives it back
-  tab <id> [url]               a new tab of this session in that window: every command then works in that tab, and other sessions can keep their own tabs there
+  tab <id> [url]               a new tab of this session in that window: every command then works in that tab, which stays on show until close-tab; other sessions can keep their own tabs there
   read [lines] [--ui] [--raw] [--json]   the page as short lines (60); --ui: toolbar, tabs, extension buttons; --raw: the tree; --json: the elements, whole
   find "<text>" [--ui]         the lines that hold the text
   wait "<text>" [seconds]      poll until the page holds the text (20 s; exit 4 when it does not)
@@ -53,7 +53,7 @@ export const USAGE = `chrome-control <command> [--session <name>] [--browser <na
   type "<label>" <text> [role] type with real key events; key <name> ["<label>"] presses return, tab, escape, cmd+a ...
   click <x> <y>                click a pixel of the window's capture
   open <url>                   open in a new tab, in the background (several windows: through the new tab page's search box); with a kept tab, load it there
-  close-tab ["<title>"]        close the one tab of that title; with a kept tab, close that tab and no other
+  close-tab ["<title>"]        close the one tab of that title; with a kept tab, close that tab and no other, and show the window's earlier tab again
   key-to-env <NAME> '<regex>'  write the one matching text on the page into .env, unprinted
   run <steps.json> [--var name=value] [--check] [--from <id>] [--receipt <file>]   the steps in order; stops at the first that fails
   launch <name> [url]          start a browser of the tool's own in the background, on an empty profile; --browser <name> works in it
@@ -235,21 +235,25 @@ export function sameTitle(name, full) {
 
 const OPEN = `ObjC.import("ScriptingBridge");
 ${sameTitle.toString()}
+${findTab.toString()}
 function run([mode, pid, key, url, to]) {
   const app = $.SBApplication.applicationWithProcessIdentifier(Number(pid)), ws = app.valueForKey("windows"), hits = [];
   const text = (o, k) => String(ObjC.unwrap(o.valueForKey(k)));
   const tabsOf = (w) => { const ts = w.valueForKey("tabs"), out = []; for (let i = 0; i < ts.count; i++) out.push(ts.objectAtIndex(i)); return out; };
   if (mode === "tabs") { const out = []; for (let i = 0; i < ws.count; i++) { const w = ws.objectAtIndex(i); out.push({ id: text(w, "id"), name: text(w, "name"), active: text(w.valueForKey("activeTab"), "id"), tabs: tabsOf(w).map((t) => ({ id: text(t, "id"), title: text(t, "title"), url: text(t, "URL") })) }); } return JSON.stringify(out); }
-  if (mode === "show" || mode === "goTab") {   // key: the window's id, url: the tab's id. Setting the active index stays in the background; setting an address brings Chrome forward (both measured 2026-11-18)
-    for (let i = 0; i < ws.count; i++) { const w = ws.objectAtIndex(i); if (text(w, "id") !== key) continue;
-      const ts = tabsOf(w), at = ts.findIndex((t) => text(t, "id") === url);
-      if (at < 0) break;
-      if (mode === "goTab") { ts[at].setValueForKey($(to), "URL"); return "opened"; }
-      const prev = text(w.valueForKey("activeTab"), "id");
-      if (prev !== url) w.setValueForKey($(at + 1), "activeTabIndex");
-      return JSON.stringify({ prev, index: at + 1, title: text(ts[at], "title"), url: text(ts[at], "URL") });
-    }
-    return mode === "show" ? "{}" : "that tab is gone; nothing opened";
+  if (mode === "show" || mode === "goTab" || mode === "where") {   // key: the window's id, url: the tab's id. Setting the active index stays in the background; setting an address brings Chrome forward (both measured 2026-11-18)
+    // by ids, each list in one Apple Event: Chrome lists its windows front to back, so a window's place moves whenever a
+    // window is raised, and a search by place missed an open tab (2026-12-08)
+    const ids = (list) => (ObjC.deepUnwrap(list.arrayByApplyingSelector("id")) ?? []).map(String);
+    const at = findTab(ids(ws).map((id) => ({ id, tabs: ids(ws.objectWithID(id).valueForKey("tabs")) })), key, url);
+    if (mode === "where") return JSON.stringify(at ?? {});
+    if (!at) return mode === "show" ? "{}" : "that tab is gone; nothing opened";
+    if (at.win !== key) return mode === "show" ? JSON.stringify({ moved: at.win }) : "that tab is in another window now; nothing opened";
+    const w = ws.objectWithID(key), tab = w.valueForKey("tabs").objectWithID(url);
+    if (mode === "goTab") { tab.setValueForKey($(to), "URL"); return "opened"; }
+    const prev = text(w.valueForKey("activeTab"), "id");
+    if (prev !== url) w.setValueForKey($(at.index), "activeTabIndex");
+    return JSON.stringify({ prev, index: at.index, title: text(tab, "title"), url: text(tab, "URL") });
   }
   for (let i = 0; i < ws.count; i++) {
     const w = ws.objectAtIndex(i);
@@ -361,6 +365,23 @@ export function stripOf(markdown) {
 export function eventWindowOf(windows, page, strip) {
   const hits = windows.filter((w) => sameTab(w.name, page) && w.tabs.length === strip.length && w.tabs.every((t, i) => sameTab(t.title, strip[i].title)));
   return hits.length === 1 ? hits[0] : null;
+}
+
+/** Where a session's tab is now, from every window's tab ids ([{ id, tabs: [id, …] }]): its window and its place in the
+ *  strip, the kept window asked first. A tab the owner dragged to another window is found there; a tab in no window is
+ *  closed (null). It runs inside the Apple Events script too, so it uses plain JavaScript only. */
+export function findTab(windows, win, tab) {
+  for (const w of [...windows.filter((x) => x.id === win), ...windows.filter((x) => x.id !== win)]) {
+    const at = w.tabs.indexOf(tab);
+    if (at >= 0) return { win: w.id, index: at + 1 };
+  }
+  return null;
+}
+
+/** The tab the window shows again when the session's tab is closed: the tab it showed last before the session's tab
+ *  was put on show. Another session's tab, or the session's own, never becomes it; then the one known before stays. */
+export function homeTabOf(kept, prev, claimed) {
+  return prev && prev !== kept.tab_id && !claimed.includes(prev) ? prev : (kept.home ?? null);
 }
 
 /** Whether a title from Apple Events and a name from the accessibility tree are one tab's. An empty one matches; else
@@ -936,9 +957,9 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     const h = holder(kept.pid, kept.window_id); if (h && mine(h)) rmSync(path.join(CLAIMS, `${kept.pid}-${kept.window_id}.json`), { force: true });
   };
   const refuse = (text, code = 1) => { console.log(text); process.exit(code); };
-  let free = null, shown = null;   // shown: the session's tab is on show, and which tab goes back when the command ends
+  let free = null, shown = null;   // shown: a `tab` that has not kept its new tab yet, and the tab that goes back if it never does
   const hold = (pid, wait) => { free = lock(CLAIMS, pid, wait); if (!free) refuse(`another chrome-control command has been acting in this browser for ${wait} s; nothing done`); };
-  const leave = () => {
+  const leave = () => {   // frees the lock. A kept tab stays on show after its command (operator 2026-12-08); only a `tab` that kept nothing puts the window's tab back
     try { if (shown) { const { pid, win, prev, tab } = shown; shown = null; if (prev && prev !== tab) appleEvent("show", pid, win, prev); } }
     catch (e) { console.log(`the previous tab was not put back: ${e.message.split("\n")[0]}`); }
     finally { if (free) { free(); free = null; } }
@@ -967,8 +988,8 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
       if (claim(CLAIMS, `${t.pid}-tab-${now[0].id}`, { ...me, window_id: t.window_id })) refuse("that tab is already kept");
       letGo();   // the old claim goes only once the new one holds
       mkdirSync(path.dirname(KEPT), { recursive: true });
-      writeFileSync(KEPT, `${JSON.stringify({ pid: t.pid, window_id: t.window_id, tab_id: now[0].id, event_window: win.id })}\n`);
-      shown.tab = now[0].id;
+      writeFileSync(KEPT, `${JSON.stringify({ pid: t.pid, window_id: t.window_id, tab_id: now[0].id, event_window: win.id, home: homeTabOf({ tab_id: now[0].id }, win.active, tabClaims(CLAIMS, t.pid).map((x) => x.tab_id)) })}\n`);
+      shown = null;   // kept: the new tab stays on show, and the window's earlier tab comes back when `close-tab` closes it
       console.log(`kept tab ${now[0].id} in window ${a}`);
       if (!b) process.exit(0);
       process.exit(goTo(t, snapshot(t), b, { win: win.id, tab: now[0].id }));
@@ -987,19 +1008,28 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   if (other && (other.session !== session || other.cwd !== me.cwd)) { console.log(`window ${t.window_id} is kept by session ${other.session} (${other.cwd}); \`windows\`, then \`use <id>\``); process.exit(1); }
   const myTab = kept?.tab_id && kept.pid === t.pid && kept.window_id === t.window_id ? kept : null;
   if (!myTab) { const c = tabClaims(CLAIMS, t.pid).find((x) => x.window_id === t.window_id && !mine(x)); if (c && liveTabs(t.pid).some((x) => x.tab_id === c.tab_id)) refuse(`window ${t.window_id} has tabs of session ${c.session}: the active tab there can change between commands. Keep a tab of your own: \`tab ${t.window_id}\``); }
-  /** Puts this session's tab on show and waits for its page. Accessibility reads only a window's active tab, so every
-   *  command of a tab session holds the lock from here until its tab has been put back: no other session's command
-   *  runs in between, and no command acts on a tab it did not check. */
+  /** Puts this session's tab on show when it is not, and waits for its page. Accessibility reads only a window's active
+   *  tab, so every command of a tab session holds the lock from here to its end: no other session's command runs in
+   *  between, and no command acts on a tab it did not check. The tab stays on show afterwards (operator 2026-12-08: "it
+   *  can stay on that tab"), so nothing switches back after each command, and Chrome does not unload a tab on show. */
   let shownTab = null;
+  const show = () => JSON.parse(appleEvent("show", t.pid, myTab.event_window, myTab.tab_id));
   const enter = () => {
     for (let waited = 0; ; waited += 1) {
-      const r = JSON.parse(appleEvent("show", t.pid, myTab.event_window, myTab.tab_id));
-      if (!r.title && r.index === undefined) { rmSync(tabFile(t.pid, myTab.tab_id), { force: true }); rmSync(KEPT, { force: true }); refuse(`tab ${myTab.tab_id} is closed; \`tab ${t.window_id}\` makes a new one`); }
-      shown ??= { pid: t.pid, win: myTab.event_window, prev: r.prev, tab: myTab.tab_id }; shownTab = r;
-      sleep(0.5);
+      let r = show();
+      if (r.index === undefined && !r.moved) { sleep(1); r = show(); }   // a tab is called closed only after a second look
+      if (r.moved) refuse(`tab ${myTab.tab_id} is in another window now; \`release\`, then \`tab <window>\` keeps a new one`);
+      if (r.index === undefined) { rmSync(tabFile(t.pid, myTab.tab_id), { force: true }); rmSync(KEPT, { force: true }); refuse(`tab ${myTab.tab_id} is closed; \`tab ${t.window_id}\` makes a new one`); }
+      if (r.prev !== myTab.tab_id) {   // it was not on show: the tab that was comes back when this one is closed
+        const home = homeTabOf(myTab, r.prev, tabClaims(CLAIMS, t.pid).map((x) => x.tab_id));
+        if (home !== (myTab.home ?? null)) { myTab.home = home; writeFileSync(KEPT, `${JSON.stringify(myTab)}\n`); }
+        sleep(0.5);
+      }
+      shownTab = r;
       const now = cua("get_window_state", { pid: t.pid, window_id: t.window_id, include_screenshot: false, max_elements: 4000 });
       if (holdsPage(treeOf(now), r.title, r.url)) return snapshot(t);
       if (waited >= 10) { if (cmd === "press" && a === "Reload") return snapshot(t); refuse(`tab ${myTab.tab_id} shows no page yet ("${r.title}"). The browser may have unloaded it: \`press Reload button --ui\`.`, 3); }
+      sleep(0.5);
     }
   };
   if (myTab) hold(t.pid, 60);
@@ -1040,9 +1070,11 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     const entry = stripOf(s.tree_markdown)[shownTab.index - 1], L = s.tree_markdown.split("\n"), at = entry ? L.findIndex((l) => l.includes(`[${entry.index}] AXRadioButton`)) : -1;
     const close = /\[(\d+)\] AXButton "Close"/.exec(L[at + 1] ?? "");
     if (!close) refuse("no Close button on this session's tab; nothing closed");
-    cua("click", { ...here, element_index: Number(close[1]), snapshot_id: s.snapshot_id, action: "press" });
+    cua("click", { ...here, element_index: Number(close[1]), snapshot_id: s.snapshot_id, action: "press" }); sleep(1);
+    if (JSON.parse(appleEvent("where", t.pid, myTab.event_window, myTab.tab_id)).win) refuse(`tab ${myTab.tab_id} did not close; it is still this session's`);
     rmSync(tabFile(t.pid, myTab.tab_id), { force: true }); rmSync(KEPT, { force: true });
-    console.log(`closed tab ${myTab.tab_id}`); process.exit(0);
+    const back = myTab.home ? JSON.parse(appleEvent("show", t.pid, myTab.event_window, myTab.home)) : {};   // the window as it was before this session
+    console.log(`closed tab ${myTab.tab_id}${back.index ? `; the window shows "${back.title}" again` : ""}`); process.exit(0);
   }
   if (cmd === "close-tab") {   // only the active tab shows its Close button: make it active, check the window's title, close
     let idx = tabOf(s.tree_markdown, a);

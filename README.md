@@ -117,7 +117,7 @@ Its profile lives in `~/.chrome-control/browsers/work`. Sign in to what the agen
 |---|---|
 | `windows` | List the windows: id, title, and which session keeps each. |
 | `use <id> [--take]` | Keep that window for this session. `release` gives it back. |
-| `tab <id> [url]` | Open a new tab in that window and keep it for this session. Every later command works in that tab, and other sessions can keep their own tabs in the same window. `release` lets go and leaves the tab open; `close-tab` with no title closes it. |
+| `tab <id> [url]` | Open a new tab in that window and keep it for this session. Every later command works in that tab, which stays on show until the session closes it. Other sessions can keep their own tabs in the same window. `release` lets go and leaves the tab open; `close-tab` with no title closes it and shows the window's earlier tab again. |
 | `read [lines] [--ui] [--raw] [--json]` | Print the page as short lines. The default is 60. `--ui` prints the browser's own toolbar, tabs and extension buttons. `--raw` prints the tree, whole. `--json` prints the elements, whole, for a script. |
 | `find "<text>" [--ui]` | Print the lines that hold the text. |
 | `wait "<text>" [seconds]` | Poll until the page holds the text. The default is 20 seconds, the most 300. |
@@ -127,7 +127,7 @@ Its profile lives in `~/.chrome-control/browsers/work`. Sign in to what the agen
 | `key <name> ["<label>"]` | Press `return`, `tab`, `escape`, an arrow, or a chord such as `cmd+a`. |
 | `click <x> <y>` | Click a pixel of the window's capture, for something with no label. |
 | `open <url>` | Open the address in a new tab of the kept window, in the background. With a kept tab, load it in that tab. |
-| `close-tab ["<title>"]` | Close the one tab with that title. With a kept tab, take no title and close that tab. |
+| `close-tab ["<title>"]` | Close the one tab with that title. With a kept tab, take no title: close that tab, then show the tab the window showed before it. |
 | `key-to-env <NAME> '<regex>'` | Write the one text on the page that matches into `.env` as `NAME`, without printing it. |
 | `run <steps.json> [--var name=value] [--check] [--from <id>] [--receipt <file>]` | Run the steps of a file in order. See [Run steps](#run-steps). |
 | `launch <name> [url]` | Start a browser of the tool's own in the background. |
@@ -210,7 +210,7 @@ In Claude Code you can allow reads without a prompt and keep a prompt for action
 
 **Several agents at once:**
 - Give each agent its own session: `CHROME_CONTROL_SESSION=agent-2`. A wrapper script must set it too; with no name, a command runs as the session `default`.
-- To share one window, each session runs `tab <window id> [url]`. Chrome's accessibility tree holds only a window's active tab, so one command at a time shows its session's tab, checks that the tree holds that tab's page, acts, and puts the previous tab back. Commands from different sessions wait for each other (at most 60 s), and a `wait` lets others run between its polls.
+- To share one window, each session runs `tab <window id> [url]`. Chrome's accessibility tree holds only a window's active tab, so one command at a time puts its session's tab on show when it is not, checks that the tree holds that tab's page, and acts. The tab stays on show after the command: nothing switches back, and Chrome does not unload a tab on show. The tab is tracked by its id in every window, so a raised window or a dragged tab does not lose it. `close-tab` closes it and shows the tab the window showed before it. Commands from different sessions wait for each other (at most 60 s), and a `wait` lets others run between its polls.
 - A window kept whole with `use` and a window with tabs of other sessions exclude each other, because `use` works in whatever tab is active.
 - To keep a whole window instead, use `use <id>`: it refuses a window another session keeps.
 - Or give each agent its own browser: `launch agent-2`, then `CHROME_CONTROL_BROWSER=agent-2`. This is the route where typing and background page opens work, since each browser has one window.

@@ -107,6 +107,16 @@ MUTATIONS = [
     ("find and wait search cut lines", "compact(s.tree_markdown, ui, 0)", "compact(s.tree_markdown, ui)"),
     ("read --raw cuts each line", '  console.log([all[0], ...all.slice(from, from + lines)].join("\\n"));', '  console.log([all[0], ...all.slice(from, from + lines)].map((l) => l.slice(0, 180)).join("\\n"));'),
     ("a cut walk is not said", "if (n) return `read the first ${n} elements", "if (false) return `read the first ${n} elements"),
+    ("findTab: only the kept window is asked", "for (const w of [...windows.filter((x) => x.id === win), ...windows.filter((x) => x.id !== win)]) {", "for (const w of [...windows.filter((x) => x.id === win)]) {"),
+    ("findTab: the first tab is place 0", "if (at >= 0) return { win: w.id, index: at + 1 };", "if (at >= 0) return { win: w.id, index: at };"),
+    ("show: the window is reached by its place", 'const w = ws.objectWithID(key), tab = w.valueForKey("tabs").objectWithID(url);', 'const w = ws.objectAtIndex(0), tab = w.valueForKey("tabs").objectWithID(url);'),
+    ("show: a tab in another window is shown there", 'if (at.win !== key) return mode === "show" ? JSON.stringify({ moved: at.win })', 'if (false) return mode === "show" ? JSON.stringify({ moved: at.win })'),
+    ("homeTabOf: another session's tab comes back", " && !claimed.includes(prev)", ""),
+    ("homeTabOf: the session's own tab comes back", "prev && prev !== kept.tab_id && ", "prev && "),
+    ("a tab is called closed after one look", "if (r.index === undefined && !r.moved) { sleep(1); r = show(); }", ""),
+    ("a kept tab is put back after its command", "      shown = null;   // kept: the new tab stays on show", "      // kept: the new tab stays on show"),
+    ("close-tab leaves the window on any tab", 'const back = myTab.home ? JSON.parse(appleEvent("show", t.pid, myTab.event_window, myTab.home)) : {};', "const back = {};"),
+    ("close-tab lets go of a tab that did not close", 'if (JSON.parse(appleEvent("where", t.pid, myTab.event_window, myTab.tab_id)).win) refuse(', "if (false) refuse("),
 ]
 
 def proof(m):

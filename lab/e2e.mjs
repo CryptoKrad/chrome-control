@@ -1,12 +1,12 @@
 // lab/e2e.mjs — the tool end to end, in a browser of its own on a temp profile, behind whatever app is in front.
 // Needs macOS, the browser, cua-driver with its permissions and python3. Run: node lab/e2e.mjs [--app chrome|brave]
-// It serves lab/site on 127.0.0.1:8799, starts the browser with `launch`, runs every acting command and the lab steps
-// file against the lab pages, checks that the front app never changed, quits the browser with `quit`, deletes the
+// It serves lab/site on 127.0.0.1:8799 (CHROME_CONTROL_E2E_PORT names another), starts the browser with `launch`, runs every acting command and the lab steps
+// file against the lab pages, keeps a session's tab, checks that the front app never changed, quits the browser with `quit`, deletes the
 // profile, and writes the receipt docs/research/e2e-<date>-<app>.json. Passing it is what lets a row of the browser
 // table carry its `measured` date. It never touches your own browser or its windows.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { APPS, VERSION } from "../chrome-control.mjs";
@@ -14,7 +14,7 @@ import { APPS, VERSION } from "../chrome-control.mjs";
 const at = process.argv.indexOf("--app"), app = at >= 0 ? process.argv[at + 1] : "chrome";
 if (!APPS[app]) throw new Error(`--app is one of: ${Object.keys(APPS).join(", ")}`);
 const tool = new URL("../chrome-control.mjs", import.meta.url).pathname, site = new URL("./site/", import.meta.url).pathname, steps = new URL("./steps/lab.json", import.meta.url).pathname;
-const home = mkdtempSync(path.join(tmpdir(), "chrome-control-e2e-")), URL_ = "http://127.0.0.1:8799/";
+const PORT = process.env.CHROME_CONTROL_E2E_PORT || "8799", home = mkdtempSync(path.join(tmpdir(), "chrome-control-e2e-")), URL_ = `http://127.0.0.1:${PORT}/`;
 const env = { ...process.env, CHROME_CONTROL_HOME: home, CHROME_CONTROL_BROWSER: "e2e", CHROME_CONTROL_APP: app, CHROME_CONTROL_UNMEASURED: "1" };   // this run is what measures a browser
 const cc = (...args) => { try { return { code: 0, out: execFileSync("node", [tool, ...args], { cwd: home, env, encoding: "utf8" }) }; } catch (e) { return { code: e.status, out: String(e.stdout) }; } };
 const front = () => execFileSync("lsappinfo", ["info", "-only", "pid,name", execFileSync("lsappinfo", ["front"], { encoding: "utf8" }).trim()], { encoding: "utf8" }).replace(/"\w+"=/g, "").replace(/\s+/g, " ").trim();
@@ -22,7 +22,12 @@ const sleep = (s) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0
 const passed = [];
 const step = (name, r, code, text) => { assert.equal(r.code, code, `${name}: exit ${r.code}\n${r.out}`); if (text) assert.ok(r.out.includes(text), `${name}: no ${text} in\n${r.out}`); passed.push(name); console.log(`ok  ${name}`); };
 
-const server = spawn("python3", ["-m", "http.server", "8799", "--bind", "127.0.0.1"], { cwd: site, stdio: "ignore" });
+const server = spawn("python3", ["-m", "http.server", PORT, "--bind", "127.0.0.1"], { cwd: site, stdio: "ignore" });
+// the browser's tabs by Apple Events: its first window's active tab and its tab ids in order, and a tab put on show by its place
+const TABS = `ObjC.import("ScriptingBridge"); function run([pid, show]) { const w = $.SBApplication.applicationWithProcessIdentifier(Number(pid)).valueForKey("windows").objectAtIndex(0);
+  if (show) w.setValueForKey($(Number(show)), "activeTabIndex");
+  return JSON.stringify({ active: String(ObjC.unwrap(w.valueForKey("activeTab").valueForKey("id"))), tabs: ObjC.deepUnwrap(w.valueForKey("tabs").arrayByApplyingSelector("id")).map(String) }); }`;
+const tabs = (show = "") => JSON.parse(execFileSync("osascript", ["-l", "JavaScript", "-e", TABS, String(pid), String(show)], { encoding: "utf8" }));
 const before = front();
 let up = false;
 try {
@@ -66,6 +71,20 @@ try {
   step("session b is refused it", cc("use", id, "--session", "b"), 1, "kept by session a");
   step("session a lets go", cc("release", "--session", "a"), 0, "released");
   step("browsers lists the tool's own browser", cc("browsers"), 0, 'own "e2e": running');
+  // a session's own tab stays on show until it is closed (operator 2026-12-08: "it can stay on that tab, just when it is done it can close it down")
+  const before = tabs().active, kept = cc("tab", id, `${URL_}two.html`, "--session", "t"), mine = /kept tab (\d+)/.exec(kept.out)?.[1];
+  step("session t keeps a tab of its own and loads the page there", kept, 0, 'heading "Lab two"');
+  assert.equal(tabs().active, mine, "the new tab stays on show after `tab`"); console.log("ok  the new tab stays on show");
+  step("a command works in the session's tab", cc("find", "Lab two", "--session", "t"), 0, 'heading "Lab two"');
+  assert.equal(tabs().active, mine, "the tab stays on show after a command"); console.log("ok  the tab stays on show after a command");
+  tabs(tabs().tabs.indexOf(before) + 1);   // the owner looks at the first tab again
+  step("the next command puts the session's tab back on show", cc("find", "Lab two", "--session", "t"), 0, 'heading "Lab two"');
+  assert.equal(tabs().active, mine);
+  assert.equal(JSON.parse(readFileSync(path.join(home, ".local", "chrome-control.browser-e2e.t.json"), "utf8")).home, before, "the tab it covered is the one to come back");
+  step("wait polls in the session's tab", cc("wait", "Lab two", "4", "--session", "t"), 0, 'heading "Lab two"');
+  assert.equal(tabs().active, mine, "the tab stays on show while wait polls"); console.log("ok  the tab stays on show while wait polls");
+  step("close-tab closes the session's tab and shows the earlier one", cc("close-tab", "--session", "t"), 0, "again");
+  assert.equal(tabs().active, before); assert.ok(!tabs().tabs.includes(mine), "the session's tab is gone"); console.log("ok  the window shows the tab it showed before the session");
   step("doctor", cc("doctor"), 0, "keys: `type`, `key` and a background `open` work");
   assert.equal(front(), before, "the front app changed during the run (if you switched apps yourself, run it again)");
   console.log(`ok  the front app stayed ${before}`);

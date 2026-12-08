@@ -2,7 +2,8 @@
 // once, never fills a secret field, stops at a password or passkey prompt, writes a key into .env only when exactly one
 // text on the page is that key, refuses to act on a tree Chrome has not updated, opens a page only in a new tab of the
 // kept window and never puts an app back in front. It prints a page as short lines and an action as what it changed,
-// refuses a window Chrome treats as hidden, and keeps one window or one tab for one session.
+// refuses a window Chrome treats as hidden, and keeps one window or one tab for one session; a session's tab stays on
+// show until it is closed.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { stripOf, eventWindowOf, sameTab, holdsPage, tabClaims, windowOf, keptWindow, elementOf, withoutColumns, onlyMatch, withEnv, tabOf, OWNER_STEP, ownChrome, pageOf, sameTitle, rowOf, ofProfile, profileOf, shownName, ownerStepOf, staleOf, stillStale, suggestionOf, searchBoxOf, profilesOf, oneLine, compact, changed, covered, claim, lock, FLAG, USAGE,
   pageLines, secretOf, SECRET_FIELD, labelled, treeOf, elementsOf, cutOf, answerOf, refusalOf, doneOf, APPS, userDataDirOf, mainOf, ownBrowserOf, browserList,
-  claimsOf, homeOf, envOf, planOf, runSteps, StepRefusal, argsOf, VERSION, EXIT, unmeasured, around } from "./chrome-control.mjs";
+  claimsOf, homeOf, envOf, planOf, runSteps, StepRefusal, argsOf, VERSION, EXIT, unmeasured, around, findTab, homeTabOf } from "./chrome-control.mjs";
 
 const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
 const tree = [
@@ -478,12 +479,19 @@ test("a link whose label its own text repeats is one element, and two separate l
   assert.equal(elementOf(`${link}\n${link.replace("[5]", "[7]").replace("[6]", "[8]")}`, "Admin"), null);
 });
 
-test("a tab session holds the lock from showing its tab to putting it back, and frees the window while it waits", () => {
+test("a tab session holds the lock for each command, its tab stays on show between commands, and the window's earlier tab comes back only when it is closed", () => {
   assert.match(src, /if \(myTab\) hold\(t\.pid, 60\);/);
   assert.match(src, /let s = myTab \? enter\(\) : snapshot\(t\)/);
   assert.match(src, /if \(holdsPage\(treeOf\(now\), r\.title, r\.url\)\) return snapshot\(t\)/);
   assert.match(src, /if \(myTab\) \{ leave\(\); sleep\(2\); hold\(t\.pid, 60\); s = enter\(\); \}/);
-  assert.match(src, /if \(prev && prev !== tab\) appleEvent\("show", pid, win, prev\)/);
+  // operator 2026-12-08: "it should be intelligently tracking what tab it has, and it can stay on that tab"
+  assert.doesNotMatch(src, /shown \?\?=/, "a command does not plan to put the window's earlier tab back");
+  assert.ok(src.indexOf("shown = null;   // kept: the new tab stays on show") > src.indexOf("tab_id: now[0].id, event_window: win.id, home: homeOf("), "a kept tab stays on show, and the tab to come back is saved first");
+  assert.match(src, /if \(prev && prev !== tab\) appleEvent\("show", pid, win, prev\)/, "a `tab` that kept nothing puts the window's tab back");
+  assert.match(src, /if \(r\.index === undefined && !r\.moved\) \{ sleep\(1\); r = show\(\); \}/, "a tab is called closed only after a second look");
+  assert.match(src, /if \(r\.prev !== myTab\.tab_id\) \{[^\n]*\n\s+const home = homeTabOf\(myTab, r\.prev, /, "each time the tab has to be put on show again, the tab it covers becomes the one to come back");
+  assert.match(src, /if \(JSON\.parse\(appleEvent\("where", t\.pid, myTab\.event_window, myTab\.tab_id\)\)\.win\) refuse\(/, "close-tab lets go of the tab only once it is gone");
+  assert.match(src, /const back = myTab\.home \? JSON\.parse\(appleEvent\("show", t\.pid, myTab\.event_window, myTab\.home\)\) : \{\};/, "close-tab shows the window's earlier tab again");
   assert.match(src, /has tabs of session \$\{c\.session\}/, "a session without a tab is refused a window that has other sessions' tabs");
   assert.match(src, /other tabs are not its to close/);
   assert.match(src, /const box = !own \|\| titleOf\(s\) === "New Tab" \? searchBoxOf/, "a kept tab's own form field never receives the address");
@@ -881,4 +889,30 @@ test("Brave waits for its lab run: an unmeasured browser is refused with exit 5 
   const r = m.run(["read", "--app", "brave"]);
   assert.equal(r.code, 5, r.out);
   assert.match(r.out, /Brave Browser is not measured yet: run node lab\/e2e\.mjs --app brave/);
+});
+
+test("a session's tab is found by its id in any window, the kept window first; a tab in no window is closed", () => {
+  // 2026-12-08: the search went by each window's place, Chrome lists windows front to back, and a raised window moved
+  // the kept one, so an open tab was called closed and its claim was dropped
+  const ws = [{ id: "front", tabs: ["7", "8"] }, { id: "kept", tabs: ["1", "2", "3"] }];
+  assert.deepEqual(findTab(ws, "kept", "3"), { win: "kept", index: 3 });
+  assert.deepEqual(findTab([...ws].reverse(), "kept", "3"), { win: "kept", index: 3 }, "the order Chrome lists its windows in does not matter");
+  assert.deepEqual(findTab(ws, "kept", "8"), { win: "front", index: 2 }, "a tab dragged to another window is found there");
+  assert.equal(findTab(ws, "kept", "9"), null, "a tab in no window is closed");
+  assert.equal(findTab([], "kept", "3"), null);
+  assert.match(src, /\$\{findTab\.toString\(\)\}/, "the Apple Events script asks the same function");
+  const show = src.slice(src.indexOf('if (mode === "show" || mode === "goTab" || mode === "where")'), src.indexOf('return JSON.stringify({ prev, index: at.index'));
+  assert.match(show, /arrayByApplyingSelector\("id"\)/, "each list of ids is one Apple Event");
+  assert.match(show, /const w = ws\.objectWithID\(key\), tab = w\.valueForKey\("tabs"\)\.objectWithID\(url\);/, "the window and the tab are reached by their ids");
+  assert.doesNotMatch(show, /objectAtIndex/, "never by their places");
+  assert.match(show, /if \(at\.win !== key\) return mode === "show" \? JSON\.stringify\(\{ moved: at\.win \}\)/, "a tab in another window is said, not shown there");
+});
+
+test("the tab that comes back when a session's tab closes is the window's own last tab, never a session's tab", () => {
+  const kept = { tab_id: "5", home: "1" };
+  assert.equal(homeTabOf(kept, "2", []), "2", "the tab on show before the session's tab is the one to come back");
+  assert.equal(homeTabOf(kept, "5", []), "1", "the session's own tab is never the one to come back");
+  assert.equal(homeTabOf(kept, "6", ["5", "6"]), "1", "another session's tab is never the one to come back");
+  assert.equal(homeTabOf(kept, undefined, []), "1");
+  assert.equal(homeTabOf({ tab_id: "5" }, "6", ["6"]), null, "none known: none");
 });

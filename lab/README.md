@@ -8,7 +8,7 @@ What the measurements in [docs/research/background-2026-11-14.md](../docs/resear
 | `launch.mjs <name> [chrome flags]` | Starts a lab Chrome behind the front app and prints its pid and temp profile. |
 | `lab.mjs <pid> state` | Prints each window's title beside what its tree says, the front app and the window order. |
 | `step.mjs <pid> <steps>` | Runs presses, values, keys and window moves, and prints the state after each. The step forms are in its first line. |
-| `e2e.mjs [--app chrome\|brave]` | Every command of the tool and a steps file, end to end, in a browser of its own. Checks the front app never changed, quits the browser with `quit`, deletes the profile, and writes `docs/research/e2e-<date>-<app>.json`. A browser's row in the table gets its `measured` date only after this passes. |
+| `e2e.mjs [--app chrome\|brave]` | Every command of the tool and a steps file, end to end, in a browser of its own. Checks the front app never changed, quits the browser with `quit`, deletes the profile, checks that a session's own tab stays on show until `close-tab`, and writes `docs/research/e2e-<date>-<app>.json`. A browser's row in the table gets its `measured` date only after this passes. `CHROME_CONTROL_E2E_PORT` serves the page on another port than 8799. |
 | `steps/lab.json` | The lab page as a steps file, for `run`. |
 | `site/fields.html` | The cases of the 2026-12-08 readings: a long paragraph with a quote, a help paragraph that names Touch ID, a password field that holds a value, a page dialog with a Close button. |
 | `proofs.py` | Takes each guard out of `chrome-control.mjs` in turn, on a temp copy, several at once. `node --test` must fail every time. |
