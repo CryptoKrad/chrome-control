@@ -686,7 +686,10 @@ test("a steps file is checked whole before anything acts", () => {
 test("a run stops at the first step that fails, with that step's exit code, and names the step", () => {
   const plan = planOf({ format: 1, name: "lab", steps: [{ id: "a", do: ["read"] }, { id: "b", do: ["assert", "x"] }, { id: "c", do: ["press", "Go", "button"] }] });
   const go = (codes, from = null) => { const ran = [], said = [], rows = []; const r = runSteps(plan, { from, exec: (argv) => { ran.push(argv[0]); return { code: codes[ran.length - 1] ?? 0, out: "" }; }, say: (l) => said.push(l), row: (x) => rows.push(x) }); return { ...r, ran, said, rows }; };
-  assert.deepEqual(go([0, 0, 0]), { code: 0, stopped: null, ran: ["read", "find", "press"], said: ["step a: read", "step b: assert x", "step c: press Go button", "lab: 3 steps done"], rows: go([0, 0, 0]).rows });
+  const ok = go([0, 0, 0]);
+  assert.deepEqual({ ...ok, rows: ok.rows.map(({ seconds, ...r }) => r) }, { code: 0, stopped: null, ran: ["read", "find", "press"], said: ["step a: read", "step b: assert x", "step c: press Go button", "lab: 3 steps done"],
+    rows: [{ id: "a", do: ["read"], code: 0, out: [""] }, { id: "b", do: ["assert", "x"], code: 0, out: [""] }, { id: "c", do: ["press", "Go", "button"], code: 0, out: [""] }] }, "the rows of this run, without wall time");
+  assert.ok(ok.rows.every((r) => typeof r.seconds === "number" && r.seconds >= 0), "each row says how long its step took");
   const stop = go([0, 1, 0]);
   assert.equal(stop.code, 6, "an assert that does not hold is a failed check");
   assert.deepEqual(stop.ran, ["read", "find"], "nothing after the failure runs");
@@ -696,6 +699,18 @@ test("a run stops at the first step that fails, with that step's exit code, and 
   assert.deepEqual(go([0, 0], "b").ran, ["find", "press"], "--from starts at that step");
   assert.equal(go([], "zz").code, 1);
   assert.deepEqual(go([0, 0, 0]).rows.map((r) => [r.id, r.code]), [["a", 0], ["b", 0], ["c", 0]], "one row for each step taken");
+});
+
+test("a row's seconds is the time its own step took, read from the clock around that step", () => {
+  const plan = planOf({ format: 1, name: "lab", steps: [{ id: "a", do: ["read"] }, { id: "b", do: ["read"] }, { id: "c", do: ["read"] }] });
+  const real = Date.now, took = [1500, 0, 250];
+  let now = 1000, k = 0;
+  Date.now = () => now;
+  try {
+    const rows = [];
+    runSteps(plan, { exec: () => { now += took[k++]; return { code: 0, out: "" }; }, say: () => {}, row: (x) => rows.push(x) });
+    assert.deepEqual(rows.map((r) => [r.id, r.seconds]), [["a", 1.5], ["b", 0], ["c", 0.25]]);
+  } finally { Date.now = real; }
 });
 
 test("a long hit of find and wait is printed around the match, so the reader sees what was found", () => {
