@@ -206,7 +206,7 @@ chrome-control run lab/steps/lab.json --var site=http://127.0.0.1:8799/ --receip
 |---|---|
 | Google Chrome | Driven. Its lab run passed on 2026-12-29 with version 159 (`lab/e2e.mjs`), and it is in daily use since 2026-11-14. |
 | Brave | Driven. Its lab run passed on 2026-12-29 (`node lab/e2e.mjs --app brave`). Brave prints many names (toolbar buttons, tabs, the address bar, links) only as a description; the tool takes them from cua-driver's structured elements. The first press after a Brave launch did nothing, and cua-driver said so; the tool prints that, and does not press again. Your own Brave's profile names in window titles, and Apple Events to Brave, were not measured; a Brave of the tool's own, with one window, was. |
-| Edge, Arc, Chromium | Not installed on the Mac where the tool is measured, so they have no row. A row is added only with its measured values. |
+| Edge, Vivaldi, other Chromium browsers | Not yet. They are the same kind of browser, so a row in `APPS` and a passed lab run (`node lab/e2e.mjs --app <name>`) should be enough. Edge and Vivaldi are installed on the Mac where the tool is measured, but macOS asks a person to open a new app once before anything else can start it. |
 | Safari | Not driven yet. It has no `--user-data-dir`, so the tool cannot start a Safari of its own on an empty profile to measure it, and measuring in your own Safari is not allowed. Its tree and its Apple Events dictionary are also not Chrome's. |
 
 The table of browsers in `chrome-control.mjs` (`APPS`) is the only place that names a browser's process, bundle id, data folder and window-title ending; a test holds that.
