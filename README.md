@@ -206,7 +206,7 @@ chrome-control run lab/steps/lab.json --var site=http://127.0.0.1:8799/ --receip
 |---|---|
 | Google Chrome | Driven. Its lab run passed on 2026-12-29 with version 159 (`lab/e2e.mjs`), and it is in daily use since 2026-11-14. |
 | Brave | Driven. Its lab run passed on 2026-12-29 (`node lab/e2e.mjs --app brave`). Brave prints many names (toolbar buttons, tabs, the address bar, links) only as a description; the tool takes them from cua-driver's structured elements. The first press after a Brave launch did nothing, and cua-driver said so; the tool prints that, and does not press again. Your own Brave's profile names in window titles, and Apple Events to Brave, were not measured; a Brave of the tool's own, with one window, was. |
-| Edge, Vivaldi, other Chromium browsers | Not yet. They are the same kind of browser, so a row in `APPS` and a passed lab run (`node lab/e2e.mjs --app <name>`) should be enough. Edge and Vivaldi are installed on the Mac where the tool is measured, but macOS asks a person to open a new app once before anything else can start it. |
+| Edge, Vivaldi, other Chromium browsers | Not yet. They are the same kind of browser, so a row in `APPS` and a passed lab run (`node lab/e2e.mjs --app <name>`) should be enough. Edge and Vivaldi were tried once, freshly installed: they started and showed no window. The likely cause is that macOS wants a person to open a new app once; that is not confirmed. |
 | Safari | Not driven yet. It has no `--user-data-dir`, so the tool cannot start a Safari of its own on an empty profile to measure it, and measuring in your own Safari is not allowed. Its tree and its Apple Events dictionary are also not Chrome's. |
 
 The table of browsers in `chrome-control.mjs` (`APPS`) is the only place that names a browser's process, bundle id, data folder and window-title ending; a test holds that.
@@ -238,6 +238,20 @@ In Claude Code you can allow reads without a prompt and keep a prompt for action
 - To keep a whole window instead, use `use <id>`: it refuses a window another session keeps.
 - Or give each agent its own browser: `launch agent-2`, then `CHROME_CONTROL_BROWSER=agent-2`. This is the route where typing and background page opens work, since each browser has one window.
 - Acting commands in one Chrome run one at a time. A command waits up to 30 seconds for the one before it.
+
+## Speed
+
+A command ends when the page has changed and come to rest. It does not wait for a fixed time. Middle values on the lab's pages in Chrome 159, in seconds:
+
+| Command | 0.5.2 | 0.6.0 |
+|---|---|---|
+| `read`, `find` | 0.3 | 0.3 |
+| `press` | 7.0 | 1.4 |
+| `fill` | 5.1 | 1.4 |
+| `type` | 5.1 | 1.8 |
+| `open` | 16.5 | 4.8 |
+
+About 1 second of each action is cua-driver's own wait. [The method and the slow ends](docs/research/speed-2026-12-29.md).
 
 ## Limits
 - **macOS, and Google Chrome or Brave only.** It needs cua-driver with its two permissions.

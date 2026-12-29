@@ -97,3 +97,14 @@ test("a key that stands in one text with its label, and a private key shown line
   const body = Array.from({ length: 12 }, (_, i) => `MIIE${String(i).padStart(2, "0")}abcdefGHIJKL0123456789`), pem = [`-----BEGIN RSA ${"PRIVATE"} KEY-----`, ...body, `-----END RSA ${"PRIVATE"} KEY-----`, "after the key 1234567890"];
   const known = secretsIn(pem.map(line).join("\n")); body.forEach((x) => assert.ok(!mask(x, known).includes(x), x)); assert.equal(mask(pem.at(-1), known), pem.at(-1));
 });
+
+test("command paths, run whole: a key that stands across the place where a line is cut leaves no part of itself", (t) => {
+  // read cuts the end of a long line; find cuts both ends around its hit. The key slides over each cut in small steps.
+  const w = (n) => "w".repeat(n), at = (from) => Array.from({ length: 8 }, (_, i) => from + 4 * i);
+  const lines = [...at(116).map((n) => `${w(n)} ${KEYS.stripe} end`), ...at(8).map((n) => `${w(150)} ${KEYS.stripe} ${w(n)} marker ${w(200)}`)];
+  const m = machine(t, lab1(lines.map((x, i) => `- [${i + 11}] AXStaticText = "${x}"`)));
+  for (const args of [["read"], ["find", "marker"], ["wait", "marker", "2"]]) {
+    const r = m.run([...args, ...B]); assert.equal(r.code, 0, r.out);
+    for (let i = 0; i + 5 <= body.length; i++) assert.ok(!r.out.includes(body.slice(i, i + 5)), `${args[0]} printed a part of the key: ${r.out}`);
+  }
+});
