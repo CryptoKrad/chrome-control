@@ -170,3 +170,11 @@ test("a driver that takes its time gets it, and one that never answers is said, 
   const page = at("example.com", "P", [[2, 11, "AXButton", "Send"]]); m.set({ answers: { get_window_state: page } });
   const never = m.run(["press", "Send", "button", ...B], { CHROME_CONTROL_PACE: "1" }); assert.equal(never.code, 5, never.out); assert.match(never.out, /not known whether the action was done/);
 });
+
+test("nothing is sent before the front guard watches, one process at a time", (t) => {
+  const m = machine(t, lab1(['- [11] AXButton "Go" [actions=[press]]'])), log = path.join(m.dir, "calls.log");
+  writeFileSync(path.join(m.bin, "osascript"), `#!/bin/sh\nsleep 0.8\nprintf 'watching\\t{}\\t\\n' >> "${log}"; echo watching\n`, { mode: 0o755 });
+  m.run(["press", "Reload", "button", "--ui", ...B]);
+  const order = m.calls().map((c) => c.tool).filter((x) => x === "watching" || x === "click"); assert.deepEqual(order.slice(0, 2), ["watching", "click"]);
+  assert.deepEqual(readdirSync(path.join(m.home, "run")).filter((f) => f.endsWith("-guard")), [], "its file is taken away");
+});

@@ -5,7 +5,7 @@
 // a process of several steps one command. Rules and measurements: README.md, docs/research.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { isatty } from "node:tty";
@@ -647,10 +647,13 @@ export function lock(dir, key, wait = 30) {
   const tried = (fn) => { try { fn(); return true; } catch (e) { if (["EEXIST", "ENOENT", "EINVAL", "ENOTEMPTY"].includes(e.code)) return false; throw e; } };   // another command was first
   const nameOf = (f) => { try { return readFileSync(f, "utf8"); } catch { return null; } }, ageOf = () => { try { return Date.now() - statSync(d).mtimeMs; } catch { return 0; } };
   let freed = false;   // not asked of the file: another command may hold the name in its hand for a moment, and would put it back
-  const free = () => { const old = `${d}.done-${me}`; if (!freed && tried(() => renameSync(d, old))) rmSync(old, { recursive: true, force: true }); freed = true; };   // for the others it goes in one step
+  const free = () => { const old = `${d}.done-${me}`; if (!freed && tried(() => renameSync(d, old))) { freed = true; for (let i = 0; i < 20 && !tried(() => rmSync(old, { recursive: true, force: true })); i++) nap(0.01); } freed = true; };   // for the others it goes in one step; one that was just writing into it may leave a file there (seen 2026-12-29)
   /** A live holder's name that a command moved aside and, because it died, never put back. */
   const strayed = () => { try { return readdirSync(d).find((f) => f.startsWith("gone-") && alive(Number(nameOf(path.join(d, f)))) && !alive(Number(f.slice(5)))); } catch { return undefined; } };
-  const sign = () => tried(() => writeFileSync(owner, me, { flag: "wx" }));   // only where no name stands
+  /** Whether this command's name stands in the folder, as the holder or in the hand of another command that puts it back.
+   *  The folder may have been given back while the name was written: then the name stands in no lock. */
+  const stands = () => { for (let i = 0; i < 6; i++) { let L; try { L = readdirSync(d); } catch { return false; } if (L.some((f) => nameOf(path.join(d, f)) === me)) return true; nap(0.005); } return false; };   // more than one look: the name may change its place during one
+  const sign = () => tried(() => writeFileSync(owner, me, { flag: "wx" })) && stands();   // only where no name stands
   for (let t = 0; ; t += 0.2) {
     if (tried(() => mkdirSync(d)) && sign()) return free;
     const held = nameOf(owner), stray = held ? undefined : strayed();
@@ -696,7 +699,19 @@ function answered(tool, code, out, err = "") {
   throw new CantRun(`cua-driver failed on ${tool}: ${(r.text || String(err)).trim().split("\n")[0] || `exit ${code}`}`);
 }
 
+const ACTS = /^(?:click|set_value|type_text|press_key|scroll|launch_app)$/;   // the driver's tools that may bring the browser forward
+let GUARD = null;   // the file into which this command's front guard writes that it is watching
+/** Waits, at most 2 s, until the front guard watches: it needs 0.1 to 0.7 s to start, and a browser that came forward before
+ *  that stood in front for up to 0.3 s longer (measured 2026-12-29). */
+function guarded() {
+  if (!GUARD) return;
+  const file = GUARD, t0 = Date.now(); GUARD = null;
+  while (Date.now() - t0 < 2000) { try { if (statSync(file).size) break; } catch { break; } sleep(0.02); }
+  rmSync(file, { force: true });
+}
+
 function cua(tool, args) {
+  if (ACTS.test(tool)) guarded();
   const r = spawnSync("cua-driver", ["call", tool, JSON.stringify(args), "--socket", DRIVER], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 });   // a long admin page's tree passes the default 1 MB
   if (r.error?.code === "ENOENT") throw new CantRun("cua-driver is not installed: README, Install, step 1");
   if (r.error) throw new CantRun(`cua-driver failed on ${tool}: ${r.error.message}`);
@@ -706,6 +721,7 @@ function cua(tool, args) {
 /** An action started, not waited for: cua-driver 0.24.0 answers one second after it acted, and the page shows the effect
  *  long before (0.35 s, measured 2026-12-29). `answer()` is null until the driver has answered. */
 function begin(tool, args) {
+  if (ACTS.test(tool)) guarded();
   const dir = path.join(homeOf(), "run"), file = path.join(dir, `${process.pid}-${Date.now().toString(36)}-${(begin.n = (begin.n ?? 0) + 1)}`);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const f of readdirSync(dir)) try { if (Date.now() - statSync(path.join(dir, f)).mtimeMs > 60_000) rmSync(path.join(dir, f), { force: true }); } catch { /* another command took it */ }
@@ -1138,6 +1154,7 @@ function run([pid, parent, first, known]) {
   const ws = $.NSWorkspace.sharedWorkspace, spin = (s) => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(s)), had = known.split(",");
   const mine = (a, p) => /^\\d+$/.test(pid) ? p === Number(pid) : !had.includes(String(p)) && ObjC.unwrap(a.bundleIdentifier) === pid;   // a number, or the bundle id of a browser that is about to start
   let app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(first)), left = null;   // the app that was in front when the command began: this script needs a moment to start
+  ws.frontmostApplication; $.NSFileHandle.fileHandleWithStandardOutput.writeData($("watching").dataUsingEncoding(4));   // the command waits for this before it acts
   if (app.isNil() || mine(app, Number(first))) return "in front already";
   for (let t = 0, times = 0; t < 90 && times < 3; t += 0.03) {
     spin(0.03);
@@ -1150,7 +1167,11 @@ function run([pid, parent, first, known]) {
   return "done";
 }`;
 function guardFront(pid, before, known = []) {   // before: "<pid> <name>" of the app in front; known: the browsers that run already
-  spawn("osascript", ["-l", "JavaScript", "-e", FRONT_GUARD, String(pid), String(process.pid), String(parseInt(before, 10)), known.join(",")], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+  const dir = path.join(homeOf(), "run"), file = path.join(dir, `${process.pid}-guard`);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const out = openSync(file, "w", 0o600);
+  spawn("osascript", ["-l", "JavaScript", "-e", FRONT_GUARD, String(pid), String(process.pid), String(parseInt(before, 10)), known.join(",")], { detached: true, stdio: ["ignore", out, "ignore"] }).on("error", () => {}).unref();
+  closeSync(out); GUARD = file;
 }
 
 /** Loads an address, in the background when the browser allows it. `own` is the session's tab; without it, a new tab
@@ -1371,7 +1392,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     if (allProcs().some((p) => userDataDirOf(p.args) === dir)) { console.log(`browser "${a}" is already running`); process.exit(1); }
     mkdirSync(dir, { recursive: true });
     if (b) visit(b);
-    guardFront(APP.bundle, before, allProcs().filter((x) => x.args.startsWith(APP.path)).map((x) => x.pid)); sleep(0.3);   // it is told the browsers that run now, so your own of the same kind is never the new one
+    guardFront(APP.bundle, before, allProcs().filter((x) => x.args.startsWith(APP.path)).map((x) => x.pid));   // it is told the browsers that run now, so your own of the same kind is never the new one
     const r = cua("launch_app", { bundle_id: APP.bundle, creates_new_application_instance: true, additional_arguments: [`--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", FLAG, "--force-renderer-accessibility", ...(b ? [b] : [])] });   // the last flag: the driver asks a browser for its page tree once, and one still starting never gave it (2 of 5, measured 2026-12-29)
     const shows = () => (cua("list_windows", { pid: r.pid }).windows ?? []).some((x) => x.title);
     for (let waited = 0; r.pid && waited < 10 && !(shows() && front() === before); waited += 0.2) sleep(0.2);   // ready to use, and the front app back

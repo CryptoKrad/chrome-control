@@ -170,7 +170,7 @@ test("open reaches only your own Chrome by pid, as a new tab of the kept window;
   // measured: a launch raised Chrome, a menu item is delivered in the foreground, and JavaScript for Automation's
   // Application(<pid>) reached the default Chrome, not the pid it was given
   assert.doesNotMatch(src.replace(/export const FRONT_GUARD = `[^`]*`;/, ""), /"-na"|--new-window|bring_to_front|activate|invoke_menu|"-a", "Google Chrome"|application id|\bApplication\(/);
-  assert.equal(src.match(/launch_app/g).length, 1);   // only `launch`, a new instance on the tool's own folder: your own Chrome is never launched into
+  assert.equal(src.match(/"launch_app"/g).length, 1);   // only `launch`, a new instance on the tool's own folder: your own Chrome is never launched into
   assert.match(src, /cua\("launch_app", \{ bundle_id: APP\.bundle, creates_new_application_instance: true,/);
   // the address goes into a new tab's bar, and the bar's own suggestion for it is pressed in the suggestions' window: no
   // key is sent. The list as the lab gave it, 2026-11-14:
@@ -791,15 +791,15 @@ test("the address bar's list is read in both of its forms, and only the row that
 test("the front guard puts the app back that was in front, follows the person to another app, and ends by itself (2026-12-29)", () => {
   // `front(t)` names the app in front at time t; the guard's own activation overrules it until the browser takes the front again
   const run = (front, { parentEnds = 1, who = "50", first = 10 } = {}) => {
-    let t = 0, over = null, last = null; const put = [];
+    let t = 0, over = null, last = null; const put = [], told = [];
     const app = (p) => ({ processIdentifier: p, isNil: () => false, bundleIdentifier: p >= 50 ? "the.browser" : "an.app", activateWithOptions: () => { put.push(p); over = p; } });
-    const $ = { NSRunningApplication: { runningApplicationWithProcessIdentifier: app }, NSWorkspace: { sharedWorkspace: { get frontmostApplication() { const p = front(t); if (p !== last) { last = p; over = null; } return app(over ?? p); } } }, NSRunLoop: { currentRunLoop: { runUntilDate: (s) => { t += s; } } }, NSDate: { dateWithTimeIntervalSinceNow: (s) => s }, getppid: () => (t < parentEnds ? 7 : 1) };
+    const $ = Object.assign((x) => ({ dataUsingEncoding: () => x }), { NSFileHandle: { fileHandleWithStandardOutput: { writeData: (x) => { told.push(x); } } }, NSRunningApplication: { runningApplicationWithProcessIdentifier: app }, NSWorkspace: { sharedWorkspace: { get frontmostApplication() { const p = front(t); if (p !== last) { last = p; over = null; } return app(over ?? p); } } }, NSRunLoop: { currentRunLoop: { runUntilDate: (s) => { t += s; } } }, NSDate: { dateWithTimeIntervalSinceNow: (s) => s }, getppid: () => (t < parentEnds ? 7 : 1) });
     const said = new Function("ObjC", "$", `${FRONT_GUARD}; return run;`)({ import() {}, bindFunction() {}, unwrap: (x) => x, deepUnwrap: (x) => x }, $)([who, "7", String(first), "50"]);
-    return { put, said, t };
+    return { put, said, t, told };
   };
   assert.deepEqual(run((t) => (t < 0.3 ? 10 : 50)).put, [10], "the app that was in front comes back, once");
   assert.deepEqual(run((t) => (t < 0.2 ? 10 : t < 0.5 ? 11 : 50)).put, [11], "the person moved to another app meanwhile: that one comes back");
-  assert.deepEqual(run(() => 50, { first: 50 }).put, [], "the browser was in front already: nothing is moved");
+  const already = run(() => 50, { first: 50 }); assert.deepEqual(already.put, [], "the browser was in front already: nothing is moved"); assert.deepEqual(already.told, ["watching"], "and the command does not wait for nothing");
   assert.deepEqual(run(() => 50).put, [10], "it came forward before this script had started: the app that was in front is known from the command");
   assert.deepEqual(run((t) => (t < 1.2 ? 10 : 50)).put, [10], "a browser that comes forward just after the command is still caught");
   assert.deepEqual(run((t) => (t < 2 ? 10 : 50)).put, [], "later than that it was the person");

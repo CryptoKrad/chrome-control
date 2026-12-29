@@ -5,6 +5,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { lock } from "./chrome-control.mjs";
 
@@ -53,4 +55,28 @@ test("a lock is given back also while another command holds its name aside, and 
   assert.ok(!existsSync(d), "the other command finds nothing to put back");
   lock(dir, "a", 0); renameSync(path.join(d, "pid"), path.join(d, `gone-${gone()}`)); utimesSync(d, 1, 1);
   assert.equal(lock(dir, "a", 0), null, "its holder lives"); assert.equal(readFileSync(path.join(d, "pid"), "utf8"), String(process.pid), "and its name is back");
+});
+
+/** Runs `during` with one function of node:fs replaced, for the module under test too: it puts another command's step at an exact moment. */
+const withFs = (name, make, during) => { const real = fs[name]; fs[name] = make(real); syncBuiltinESMExports(); try { return during(); } finally { fs[name] = real; syncBuiltinESMExports(); } };
+
+test("a release ends well when another command was just writing into the lock's folder (seen 2026-12-29)", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "cc-lock-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const free = lock(dir, "a", 0); let failed = 0;
+  withFs("rmSync", (real) => (f, o) => { if (String(f).includes(".done-") && failed++ < 2) throw Object.assign(new Error("ENOTEMPTY"), { code: "ENOTEMPTY" }); return real(f, o); }, free);
+  assert.equal(failed, 3, "asked again"); assert.deepEqual(readdirSync(dir), [], "and nothing is left");
+});
+
+test("a name written into a folder that was given back meanwhile is not a lock", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "cc-lock-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const d = path.join(dir, "a.lock"); mkdirSync(d); utimesSync(d, 1, 1);   // its maker died before it wrote its name
+  const got = withFs("writeFileSync", (real) => (f, ...x) => { real(f, ...x); if (f === path.join(d, "pid")) renameSync(d, `${d}.done-1`); }, () => lock(dir, "a", 0));
+  assert.equal(got, null); assert.ok(!existsSync(d));
+});
+
+test("a name that another command holds in its hand when it is read back is still a lock", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "cc-lock-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const owner = path.join(dir, "a.lock", "pid"), hand = path.join(dir, "a.lock", `gone-${process.ppid}`);
+  const free = withFs("writeFileSync", (real) => (f, ...x) => { real(f, ...x); if (f === owner) renameSync(owner, hand); }, () => lock(dir, "a", 0));
+  assert.ok(free, "it is this command's own lock"); renameSync(hand, owner); free(); assert.deepEqual(readdirSync(dir), []);
 });
