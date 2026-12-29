@@ -153,6 +153,7 @@ test("command paths, run whole: collect says the end only when the last line is 
   const m = machine(t, lab1([])), run = (seq, last) => { m.set({ seq: { get_window_state: seq }, answers: { get_window_state: last, scroll: { effect: "unverifiable" } } }); return m.run(["collect", "30", ...B]); };
   assert.equal(endInSight(feed(0)), false); assert.equal(endInSight(feed(6)), true); assert.equal(endInSight({ elements: [] }), null);
   const bar = feed(0); bar.elements.at(-1).frame = { x: 0, y: 580, w: 9, h: 20 }; assert.equal(endInSight(bar), false, "a bar fixed at the foot is not the end");
+  const menu = feed(6); menu.elements.push({ role: "AXMenuBar", depth: 1 }, { role: "AXMenuItem", depth: 4, label: "Report an Issue…" }); assert.equal(endInSight(menu), true, "the Mac's menu bar comes after the page and is not a part of it");
   assert.match(run(Array(12).fill(feed(0)), feed(6)).out, /9 lines; the end of the list/, "it stood still for some scrolls, then moved to the end");
   const stuck = run([], feed(0)); assert.equal(stuck.code, 0); assert.match(stuck.out, /its end is not in sight: more may follow/); assert.doesNotMatch(stuck.out, /the end of the list/);
 });

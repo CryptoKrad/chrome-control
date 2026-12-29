@@ -898,17 +898,23 @@ function settle(t, s, was, limit, act = null) {
   });
 }
 
+/** The driver's elements that belong to the page: those under its web area, up to the next one that is not deeper. The list
+ *  goes on after the page, into the toolbar and the Mac's menu bar, which are as deep and have no frame (seen 2026-12-29). */
+function webOf(s) {
+  const E = s.elements ?? [], i = E.findIndex((e) => e.role === "AXWebArea"), n = i < 0 ? 0 : E.slice(i + 1).findIndex((e) => e.depth <= E[i].depth);
+  return i < 0 ? [] : E.slice(i + 1, n < 0 ? undefined : i + 1 + n);
+}
 /** Where the page's elements stand, as one text: it changes when the page scrolls. All of them, because one that is out
  *  of sight is reported at the window's edge, wherever it is (measured 2026-12-29). Null when the driver gives no frames. */
 export function placeOf(s) {
-  const E = s.elements ?? [], i = E.findIndex((e) => e.role === "AXWebArea"), ys = i < 0 ? [] : E.slice(i + 1).filter((e) => e.frame && e.depth > E[i].depth).map((e) => Math.round(e.frame.y));
+  const ys = webOf(s).filter((e) => e.frame).map((e) => Math.round(e.frame.y));
   return ys.length ? ys.join(" ") : null;
 }
 /** Whether no text lies below the window. The driver gives such a text no frame, and one above the window a frame at its
  *  edge (measured 2026-12-29). Every text counts, not the last one: a bar fixed at the foot of the page is always in sight.
  *  Null when the driver gives no frames, so nothing can be told. */
 export function endInSight(s) {
-  const E = s.elements ?? [], i = E.findIndex((e) => e.role === "AXWebArea"), P = i < 0 ? [] : E.slice(i + 1).filter((e) => e.depth > E[i].depth);
+  const P = webOf(s);
   if (!P.some((e) => e.frame)) return null;
   return P.every((e) => e.frame || !String(e.label ?? e.value ?? "").trim());
 }
