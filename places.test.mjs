@@ -36,7 +36,7 @@ test("a listed site is warned about once a session, its actions keep a pace that
   assert.equal(noticeOf(x, dir, "s", now) !== null, true); assert.equal(noticeOf(x, dir, "s", now + 1000), null); assert.notEqual(noticeOf(x, dir, "s", now + 13 * 3600_000), null);
   const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
   assert.match(src, /visit\(cmd === "open" \? a : addressOf\(s\), \["press", "fill", "type", "key", "click", "open", "scroll", "collect", "signin"\]\.includes\(cmd\)\)/);
-  assert.match(src, /visit\(b\);\n\s+process\.exit\(goTo\(/, "`tab` takes its turn too"); assert.match(src, /if \(b\) visit\(b\);\n\s+guardFront\(APP\.bundle\)/, "and `launch`");
+  assert.match(src, /visit\(b\);\n\s+process\.exit\(goTo\(/, "`tab` takes its turn too"); assert.match(src, /if \(b\) visit\(b\);\n\s+guardFront\(APP\.bundle, before, /, "and `launch`");
   assert.match(src, /finally \{ done\(\); \}\n\s+sleep\(turn\)/, "the clock is free again before the wait");
   assert.notEqual(noticeOf(x, dir, "a/".repeat(200), now), null, "a long folder path is no file name");
   const plainSite = machine(t, at("example.com", ['- [11] AXButton "Go" [actions=[press]]']));
@@ -157,7 +157,7 @@ test("the master checklist: each folder is whole, each \"have\" names a check th
     assert.ok(["have", "part", "build", "declined"].includes(o.status) && o.note, id);
     if (o.status === "have") assert.ok(o.proof, `${id} has no proof`);
     if (o.proof) assert.ok(checks.includes(`"${o.proof}"`) || checks.includes(`\`${o.proof}\``) || checks.includes(o.proof), `${id}: no check is named "${o.proof}"`);
-    assert.ok(page.includes(`| **${o.status}** |`) && page.includes(o.note), `${id}: run python3 lab/checklist.py`);
+    assert.ok(page.split("\n").some((l) => l.startsWith(`| \`${id}\` |`) && l.includes(`| **${o.status}** |`) && l.includes(o.note)), `${id}: run python3 lab/checklist.py`);
   }
 });
 
@@ -181,7 +181,8 @@ test("a refusal is said, also when something else on the page moved meanwhile", 
   const m = machine(t, lab1([])), look = (extra) => page("example.com", ['- [11] AXButton "Send" [actions=[press]]', ...extra]);
   m.set({ seq: { get_window_state: [look([])] }, answers: { get_window_state: look(['- [12] AXStaticText = "a new post"']), click: { code: "element_disabled", effect: "refused" } } });
   const r = m.run(["press", "Send", "button", ...B]); assert.equal(r.code, 1, r.out); assert.match(r.out, /refused by cua-driver: element_disabled/);
-  assert.match(readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8"), /now\.real \? !act \|\| answer \|\| waited >= REFUSES/);
+  m.set({ seq: { get_window_state: [look([])] }, slow: { click: 1.2 } });   // the page has long settled when the refusal comes
+  const late = m.run(["press", "Send", "button", ...B], { CHROME_CONTROL_PACE: "1" }); assert.equal(late.code, 1, late.out); assert.match(late.out, /refused by cua-driver: element_disabled/);
 });
 
 test("sign-in from end to end on the fake machine: the chooser's own small print is not a question, and a refusal of the site is not a success", (t) => {

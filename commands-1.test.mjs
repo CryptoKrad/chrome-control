@@ -26,8 +26,8 @@ test("command paths, run whole: press finds the page's one Close beside the brow
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(m.acts().map((c) => [c.tool, c.args.element_index]), [["click", 25]]);
   const ui = m.run(["press", "Close", "button", "--ui", ...B]);
-  assert.equal(ui.code, 1, ui.out);
-  assert.match(ui.out, /no single element labelled "Close"/);
+  assert.equal(ui.code, 0, ui.out);
+  assert.equal(m.acts().at(-1).args.element_index, 28, "the browser's own Close, and never the page's");
   const reload = m.run(["press", "Reload", "button", ...B]);
   assert.equal(reload.code, 1, "the toolbar is not the page");
   assert.match(reload.out, /--ui/);

@@ -30,6 +30,7 @@ const watcher = spawn("perl", ["-MTime::HiRes=time,sleep", "-e", '$|=1; $l=""; w
 const inFront = (from, to) => { const L = readFileSync(seen, "utf8").trim().split("\n").map((l) => l.split(" ").map(Number)); return L.reduce((sum, [at, p], i) => sum + (p === pid ? Math.max(0, Math.min(to, L[i + 1]?.[0] ?? to) - Math.max(from, at)) : 0), 0); };
 const MOMENT = 400;   // ms: the guard puts the front app back within about 0.1 s; a loaded machine takes longer
 let pid = 0, began = Date.now(); const forward = [];   // pid: the browser's process, also for the tab checks by Apple Events
+const inPlaces = (hosts, run) => { env.CHROME_CONTROL_PLACES = hosts; try { return run(); } finally { delete env.CHROME_CONTROL_PLACES; } };
 const step = (name, r, code, text) => { assert.equal(r.code, code, `${name}: exit ${r.code}\n${r.out}`); if (text) assert.ok(r.out.includes(text), `${name}: no ${text} in\n${r.out}`); const now = Date.now(), ms = pid ? inFront(began, now) : 0; if (ms > 0) forward.push({ name, ms }); began = now; passed.push(name); console.log(`ok  ${name}`); };
 
 const server = spawn(process.execPath, [new URL("./serve.mjs", import.meta.url).pathname, PORT], { stdio: "ignore" });
@@ -115,6 +116,10 @@ try {
   step("collect goes to the end of the feed", cc("collect", "30", "--out", path.join(home, "feed.txt")), 0, "the end of the list");
   const feed = readFileSync(path.join(home, "feed.txt"), "utf8").match(/^heading "Post \d+"$/gm); assert.equal(feed.length, 40); assert.equal(new Set(feed).size, 40); console.log("ok  collect has each of the 40 posts once");
   step("shot writes a picture", cc("shot", shot), 0, "is not masked"); assert.equal(readFileSync(shot).subarray(1, 4).toString(), "PNG");
+  step("open a page that writes an address bar into its texts", cc("open", `${HOST}hostile.html`), 0, 'button "After the texts"');
+  step("such a page is still held to its own host", inPlaces("x.com", () => cc("read")), 2, "localhost is not one of the places");
+  step("a button that is only a text is not there", cc("press", "Forged", "button"), 1, "no single element");
+  step("the page behind the texts still works", cc("press", "After the texts", "button"), 0, "the real button");
   step("a sign-in needs an approval", cc(...sso), 2, "not approved");
   grant(home, signinKey("localhost", "lab", "ann@lab.example"));   // what `approve` writes when a person types yes
   step("open the lab's sign-in page", cc("open", `${HOST}signin.html`), 0, 'button "Continue with Lab ID"');
@@ -123,7 +128,8 @@ try {
   step("open it with a small window for the provider", cc("open", `${HOST}signin.html?popup=1`), 0, 'button "Sign in with Lab ID"');
   step("signin works through the small window", cc(...sso), 0, "signed in to localhost");
   step("the window is still found when the small one has closed", cc("read"), 0, '"Signed in as ann@lab.example"');
-  step("a page at another host is refused", cc("signin", "localhost.example", "--with", "lab", "--account", "ann@lab.example"), 2, "not approved");
+  grant(home, signinKey("localhost.example", "lab", "ann@lab.example"));
+  step("a page at another host is refused", cc("signin", "localhost.example", "--with", "lab", "--account", "ann@lab.example"), 1, "not localhost.example");
   for (const [ask, what] of [["consent", "a permission to give"], ["password", "a password"]]) {
     step(`open it for ${what}`, cc("open", `${HOST}signin.html?ask=${ask}`), 0);
     step(`signin stops at ${what}`, cc(...sso), 2, `asks for ${what}`);

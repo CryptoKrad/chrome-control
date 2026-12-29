@@ -20,18 +20,24 @@ export function startOf(tree, provider) {
   const name = PROVIDERS[provider].name.toLowerCase();
   return only(pressable(tree).filter((h) => h.text.some((t) => { const x = t.toLowerCase().replace(/\s+/g, " "); return x === name || new RegExp(`^(?:sign in|log in|login|continue|se connecter|continuer) (?:with|using|via|avec) ${name}$`).test(x); })));
 }
+/** A button that names the account and does something else with it. */
+const NOT_A_CHOICE = /\b(?:continue|allow|authori[sz]e|accept|agree|remove|forget|delete|manage|switch|sign ?out|log ?out|continuer|autoriser|supprimer|se déconnecter)\b/i;
 /** The provider's one entry for exactly this account. "ann@example.com" is not found in "joann@example.com" or in "ann@example.com.example". */
 export function accountOf(tree, account) {
-  const a = account.toLowerCase();
-  return only(pressable(tree).filter((h) => h.text.some((t) => t.toLowerCase().split(/[\s,;()<>]+/).includes(a))));
+  const a = account.toLowerCase(), words = (h) => h.text.join(" ").toLowerCase().split(/[\s,;()<>]+/);
+  const hits = pressable(tree).filter((h) => words(h).includes(a) && !words(h).some((w) => w !== a && /^[^\s@]+@[^\s@]+\.\w+$/.test(w)) && !NOT_A_CHOICE.test(h.text.join(" "))), main = hits.filter((h) => h.role === "Button" || h.role === "Link");
+  return main.length ? (main.length === 1 ? main[0].index : null) : only(hits);
 }
-/** Why the owner must take over on the provider's page, or null: a permission to give, or something only they have. */
-export function handOver(tree) {
+/** Why the owner must take over on the provider's page, or null: a permission to give, or something only they have.
+ *  `choosing`: the page is the choice of the account, whose small print ("Google will share your name …") asks for nothing
+ *  beyond the sign-in that was approved. A page that asks for access is never that. */
+export function handOver(tree, choosing = false) {
   const text = tree.split("\n").map((l) => /AX\w+(.*)$/.exec(l)?.[1] ?? "").join("\n");
   if (/AXSecureTextField|enter your password|\bpassword\b|mot de passe/i.test(tree)) return "a password";
   if (/passkey|touch id|security key|clé d.accès/i.test(text)) return "a passkey";
   if (/verification code|enter (?:the|a) code|2-step|two-step|authenticator|check your phone|approve sign.?in|code de validation/i.test(text)) return "a code or a second device";
   if (/captcha|not a robot|unusual (?:traffic|activity)|couldn.t sign you in|suspicious/i.test(text)) return "a check by the provider";
-  if (/wants (?:additional )?(?:access|to access)|will (?:be able to|share your)|permissions? requested|authori[sz]e|grant access|allow .{0,40} to |by continuing|you.re signing (?:in|back in) to|souhaite accéder/i.test(text)) return "a permission to give";
+  if (/wants (?:additional )?(?:access|to access)|will be able to|permissions? requested|authori[sz]e|grant access|allow .{0,40} to |souhaite accéder/i.test(text)) return "a permission to give";
+  if (!choosing && /will share your|by continuing|you.re signing (?:in|back in) to/i.test(text)) return "a permission to give";
   return null;
 }

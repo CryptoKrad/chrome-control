@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 
 /** A field whose label reads like a secret is the owner's step. "token" alone is not one: a "Token name" field is not. */
-export const SECRET_FIELD = /password|passcode|passphrase|\bpin\b|one-time|verification code|security code|recovery code|backup code|2-step|secret|api key|api token|access token|private key|mot de passe|code de vérification|code de sécurité/i;
+export const SECRET_FIELD = /password|passcode|passphrase|\bpin\b|one-time|verification code|security code|recovery code|backup code|2-step|secret|api key|api token|access token|private key|\botp\b|\b2fa code|\bmfa code|authentication code|login code|mot de passe|code de vérification|code de validation|code de sécurité/i;
 
 /** Keys that are known by their own form, whatever stands beside them. A public identifier (an Analytics G- id, a
  *  Stripe pk_ key, a site-verification value) is not one. */
@@ -27,21 +27,33 @@ export const KEY_FORMATS = [
 /** A token carried in an address: the name stays, the value goes. */
 const IN_ADDRESS = /([?&#](?:access_token|id_token|refresh_token|token|api_?key|key|code|sig|signature|secret|client_secret|password)=)([^&#\s"'…]{8,})/gi;
 
-/** A text that can be a key with no known form: one unbroken run of 20 characters or more with a letter and a digit. */
-const TOKEN = /^(?=[^\s]*[A-Za-z])(?=[^\s]*\d)[A-Za-z0-9_.~+/=:-]{20,}$/;
+/** A text that can be a key with no known form: one unbroken run of 16 characters or more with a letter and a digit, or
+ *  groups of four (a WordPress application password). */
+const TOKEN = /^(?=.*[A-Za-z])(?=.*\d)(?:[^\s"]{16,}|\w{4}(?: \w{4}){3,})$/;
 /** The same, as a part of a text: long, unbroken, with a letter and a digit. */
 const LOOSE = /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_.~+/-]{16,}$/;
 const NEAR = 3;   // how many lines a label may stand above its value
 
 /** The texts on a page that a label beside them calls a secret: the element's own label, or a short text at most NEAR
- *  lines above. A dashboard shows a new key this way, often with no prefix that tells it. */
-export function secretsIn(tree = "") {
+ *  lines above. A dashboard shows a new key this way, often with no prefix that tells it. The value of a field that is
+ *  itself labelled like a secret counts in any form, from 6 characters. `elements` are the driver's own, whose texts are whole
+ *  where the tree cuts them. */
+export function secretsIn(tree = "", elements = []) {
   const out = new Set();
+  const rows = tree.split("\n").flatMap((l) => {
+    const m = /^\s*- (?:\[\d+\] )?AX(\w+)(.*)$/.exec(l);
+    if (!m) return [];
+    const rest = m[2].replace(/ \[(?:id|help|actions)=.*\]$/, ""), own = /^(?: "(.*?)")?(?: = "(.*?)")?(?= \(|$)/.exec(rest);
+    return [{ role: m[1], label: own?.[1], value: own?.[2], texts: [...rest.matchAll(/"([^"]*)"/g)].map((x) => x[1].trim()) }];
+  });
+  look(rows, out);
+  look((elements ?? []).map((e) => ({ role: String(e.role ?? "").replace(/^AX/, ""), label: e.label, value: e.value, texts: [e.label, e.value].filter((x) => typeof x === "string").map((x) => x.trim()) })), out);
+  return out;
+}
+function look(rows, out) {
   let since = Infinity, pem = false;
-  for (const l of tree.split("\n")) {
-    const m = /^\s*- (?:\[\d+\] )?AX\w+(.*)$/.exec(l);
-    if (!m) continue;
-    const rest = m[1].replace(/ \[(?:id|help|actions)=.*\]$/, ""), texts = [...rest.matchAll(/"([^"]*)"/g)].map((x) => x[1].trim());
+  for (const { role, label, value, texts } of rows) {
+    if (/^(?:SecureTextField|TextField|TextArea|ComboBox)$/.test(role) && typeof value === "string" && (role === "SecureTextField" || SECRET_FIELD.test(label ?? "")) && value.trim().length >= 6 && !/^(?:[•*]+$|https?:)/.test(value.trim())) out.add(value.trim());
     for (const x of texts) {   // a private key that is shown line by line: every line from BEGIN to END
       if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(x)) pem = true;
       if (pem) for (const y of x.split(/\s+/)) if (/^[A-Za-z0-9+/=]{8,}$/.test(y)) out.add(y);
@@ -49,11 +61,11 @@ export function secretsIn(tree = "") {
       const parts = x.split(/[\s:="']+/), near = parts.filter((y) => !LOOSE.test(y)).join(" ").replace(/[_-]+/g, " ");   // "API key: 9f8e…" and "API_KEY=9f8e…" in one text
       if (SECRET_FIELD.test(near)) parts.filter((y) => LOOSE.test(y)).forEach((y) => out.add(y));
     }
+    if (!texts.some(Boolean)) continue;   // a group with no text of its own does not stand between a label and its value
     const tokens = texts.filter((x) => TOKEN.test(x) && !/^https?:/.test(x)), labels = texts.filter((x) => !tokens.includes(x) && x.length <= 80);
     since = labels.some((x) => SECRET_FIELD.test(x)) ? 0 : since + 1;
     if (since <= NEAR) tokens.forEach((x) => out.add(x));
   }
-  return out;
 }
 
 /** What stands in place of a key. The four characters are of its hash, not of the key: they tell two keys apart, so a

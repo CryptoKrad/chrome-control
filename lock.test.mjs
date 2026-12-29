@@ -2,7 +2,7 @@
 // found with the model in docs/architecture/formal, and shows here on the real files.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -36,6 +36,7 @@ test("a lock whose holder died is taken by one process at a time", { timeout: 20
   assert.deepEqual(all.filter((x) => x.died), [], "a racer failed");
   assert.ok(all.reduce((n, x) => n + x.had, 0) >= rounds, "every round was held by somebody");
   assert.equal(all.reduce((n, x) => n + x.twice, 0), 0, "two processes held one lock at once");
+  assert.deepEqual(readdirSync(dir).filter((f) => /\.lock/.test(f)), [], "a lock was not given back");
 });
 
 test("a lock: a live holder keeps it, a dead one loses it, and nothing is left behind", (t) => {
@@ -44,4 +45,12 @@ test("a lock: a live holder keeps it, a dead one loses it, and nothing is left b
   free(); assert.deepEqual(readdirSync(dir), [], "a release leaves nothing"); free();   // a second release does no harm
   mkdirSync(path.join(dir, "a.lock")); assert.equal(lock(dir, "a", 0), null, "a folder with no name yet: its maker is about to write it");
   writeFileSync(path.join(dir, "a.lock", "pid"), String(gone())); const again = lock(dir, "a", 0.5); assert.ok(again); again(); assert.ok(!existsSync(path.join(dir, "a.lock")));
+});
+
+test("a lock is given back also while another command holds its name aside, and a name that a dead command never put back still counts", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "cc-lock-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const d = path.join(dir, "a.lock"), free = lock(dir, "a", 0); renameSync(path.join(d, "pid"), path.join(d, "gone-1")); free();
+  assert.ok(!existsSync(d), "the other command finds nothing to put back");
+  lock(dir, "a", 0); renameSync(path.join(d, "pid"), path.join(d, `gone-${gone()}`)); utimesSync(d, 1, 1);
+  assert.equal(lock(dir, "a", 0), null, "its holder lives"); assert.equal(readFileSync(path.join(d, "pid"), "utf8"), String(process.pid), "and its name is back");
 });

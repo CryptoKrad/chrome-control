@@ -12,7 +12,7 @@ import { isatty } from "node:tty";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { DAYS, approved, grant, grantsIn, revoke, signinKey } from "./approvals.mjs";
-import { SECRET_FIELD, guardOutput, mask, maskAll, secretsIn } from "./secrets.mjs";
+import { SECRET_FIELD, guardOutput, mask, maskAll, plain, secretsIn } from "./secrets.mjs";
 import { PROVIDERS, accountOf, handOver, ofProvider, startOf } from "./signin.mjs";
 import { hostOf, noticeOf, siteOf, turnOf, within } from "./sites.mjs";
 
@@ -54,6 +54,9 @@ export const envOf = (text = "") => Object.fromEntries(Object.entries(parseEnv(t
 /** The tool cannot run here: setup, permissions, a missing browser or driver, or a fault. Exit 5, never 1, so a runner
  *  or an agent can tell "fix the machine" from "a rule refused this". */
 export class CantRun extends Error {}
+/** The window is on a desktop that is not on show, so macOS gives no content for it. Exit 3: nothing is wrong with the page,
+ *  and "not found" would be a false answer (measured 2026-12-29, with another app in full screen). */
+export class OffDesktop extends Error { constructor(id) { super(`Window ${id} is on a desktop that is not on show now (another desktop, or an app in full screen is in front), so macOS shows nothing of it to this tool: nothing read or done. Go to that desktop, or leave full screen, then run this again.`); } }
 export const EXIT = { done: 0, refused: 1, owner: 2, paused: 3, timeout: 4, cantRun: 5, check: 6 };
 
 export const USAGE = `chrome-control <command> [--session <name>] [--browser <name>] [--app chrome|brave]
@@ -85,7 +88,7 @@ export const USAGE = `chrome-control <command> [--session <name>] [--browser <na
 exit: 0 done, 1 refused by a rule, 2 your step (password, passkey, secret field), 3 the page is paused or its tree is old, 4 wait timed out, 5 the tool cannot run here (setup, permissions, a fault), 6 a check of \`run\` failed`;
 
 export { SECRET_FIELD };
-export const OWNER_STEP = /enter your password|complete sign-in using your passkey|touch id|verify it.s you|2-step verification|saisissez votre mot de passe|entrez votre mot de passe|confirmez qu.il s.agit bien de vous|validation en deux étapes/i;
+export const OWNER_STEP = /enter your password|enter (?:the|your|a) (?:(?:\d-digit|verification|security|one-time|login|authentication|confirmation) )+code|complete sign-in using your passkey|touch id|verify it.s you|2-step verification|saisissez votre mot de passe|entrez votre mot de passe|confirmez qu.il s.agit bien de vous|validation en deux étapes/i;
 const PROMPT = 80;   // a text this long or shorter can be a prompt; a longer one is a paragraph (a help page that names Touch ID)
 
 const PAGE_ROOT = /^\s*- (?:\[\d+\] )?AX(?:WebArea|Sheet|Dialog)\b/;
@@ -109,6 +112,9 @@ function pageParts(L) {
  *  tree (2026-12-07). `--ui` asks the rest of the window instead. */
 export const pageLines = (markdown = "") => { const L = markdown.split("\n"); return pageParts(L).idx.map((i) => L[i]).join("\n"); };
 
+/** The other lines: the browser's own window. A page can hold a button named "New Tab" too. */
+export const outsideOf = (markdown = "") => { const L = markdown.split("\n"), page = new Set(pageParts(L).idx); return L.filter((_, i) => !page.has(i)).join("\n"); };
+
 /** The sign-in phrase of a prompt on the page or in one of its dialogs; null when there is none. Only a prompt counts:
  *  a heading, a field, a button, a link, a dialog's text, or a short text. A paragraph that names Touch ID (a help page,
  *  measured 2026-12-08 in the lab) is not a prompt, and the browser's menus and tab strip are not the page. */
@@ -122,7 +128,7 @@ export function ownerStepOf(tree = "") {
     if (/^(?:Sheet|Dialog)$/.test(m[2])) dialog = d;
     const hit = OWNER_STEP.exec(m[3]);
     if (!hit) continue;
-    const text = /"(.*)"/.exec(m[3])?.[1] ?? m[3];
+    const text = /"(.*)"/.exec(m[3].replace(/ \[(?:id|help|actions)=.*\]$/, ""))?.[1] ?? m[3];
     if (dialog >= 0 || m[2] !== "StaticText" || text.length <= PROMPT) return hit[0];
   }
   return null;
@@ -146,8 +152,8 @@ export function debugPromptOf(tree = "") {
  *  role, or by a value of bullets only, which is how Chrome shows a password field that holds a value (cua-driver
  *  0.24.0 gives no subrole, so an empty password field is told only by its label: measured 2026-12-08). */
 export function secretOf(label = "", line = "") {
-  const own = /\] AX\w+ "(.*?)"(?= = "| \(| \[|$)/.exec(line)?.[1] ?? "";
-  return SECRET_FIELD.test(label) || SECRET_FIELD.test(own) || /\] AXSecureTextField\b/.test(line) || /= "•+"/.test(line);
+  const own = /^\s*- \[\d+\] AX\w+ "(.*?)"(?= = "| \(| \[|$)/.exec(line)?.[1] ?? "";
+  return SECRET_FIELD.test(label) || SECRET_FIELD.test(own) || /^\s*- \[\d+\] AXSecureTextField\b/.test(line) || /= "•+"/.test(line);
 }
 
 /** Whether a window's accessibility title is the profile's. Chrome ends it "- Google Chrome - <shown>" (Brave: "- Brave"),
@@ -235,7 +241,6 @@ export function browserList(procs, dir) {
 
 // The notes Chrome adds after a tab's title in its accessible name, and for a moment in the window's (Chromium's tab
 // label formats). Measured: Memory usage and Inactive tab (2026-11-14); High memory usage and Network error (2026-12-07).
-const NOTES = [" - Memory usage - ", " - High memory usage - ", " - Inactive tab", " - Network error"];
 const TAB_NOTE = / - (?:(?:High memory|Memory) usage - .*|Inactive tab(?: - .*)?|Network error)$/;
 
 /** The page title in a browser window's accessibility title ("<page> - Google Chrome - <person> (<profile>)"). */
@@ -319,29 +324,29 @@ export function keptWindow(windows, kept, profileName, only = false) {
  *  holds the browser's menu bar, whose "New Tab" items are not the tab strip's button); null when none or several. The role is
  *  taken as printed or as the tree has it ("button", "AXButton"), and a label that ends "…" is a label's opening. */
 export function elementOf(markdown, label, role = "") {
-  const want = role.replace(/^AX/i, "").toLowerCase(), cut = label.endsWith("…") ? label.slice(0, -1) : null;
+  const want = role.replace(/^AX/i, "").toLowerCase(), cut = label.length > 1 && label.endsWith("…") ? label.slice(0, -1) : null;
   const hits = withoutColumns(markdown).filter((l) => {
-    const m = /\[\d+\] AX(\w+)(.*)$/.exec(l);
+    const m = /^\s*- \[\d+\] AX(\w+)(.*)$/.exec(l);
     if (!m || (want && m[1].toLowerCase() !== want)) return false;
     if (cut !== null) return m[2].startsWith(` "${cut}`) || (want !== "" && m[2].startsWith(` = "${cut}`));
-    return want ? m[2].startsWith(` "${label}"`) || m[2].startsWith(` = "${label}"`) : l.includes(`"${label}"`);   // a combo box may show only its value
+    return m[2].startsWith(` "${label}"`) || m[2].startsWith(` = "${label}"`);   // a combo box may show only its value; a text in its help or its description is not its name
   });
   const one = hits.length === 1 ? hits : hits.filter((l) => /actions=\[[^\]]*press/.test(l));   // a list option repeats its text in a child that cannot be pressed
   if (one.length === 1) return Number(/\[(\d+)\]/.exec(one[0])[1]);
   const L = withoutColumns(markdown), depth = (l) => l.search(/\S/), from = L.indexOf(hits[0]);   // a link's label repeated by the texts inside it is one element: the outermost
   let end = from + 1;
   while (from >= 0 && end < L.length && depth(L[end]) > depth(L[from])) end++;
-  return hits.length > 1 && /\] AX(Link|Button)\b/.test(hits[0]) && hits.every((l, i) => !i || (L.slice(from + 1, end).includes(l) && /\] AX(StaticText|Heading|Image)\b/.test(l))) ? Number(/\[(\d+)\]/.exec(hits[0])[1]) : null;
+  return hits.length > 1 && /^\s*- \[\d+\] AX(Link|Button)\b/.test(hits[0]) && hits.every((l, i) => !i || (L.slice(from + 1, end).includes(l) && /^\s*- \[\d+\] AX(StaticText|Heading|Image)\b/.test(l))) ? Number(/\[(\d+)\]/.exec(hits[0])[1]) : null;
 }
 
 /** The tree line of element `idx`. */
-export const lineOf = (markdown, idx) => markdown.split("\n").find((l) => l.includes(`[${idx}] `)) ?? "";
+export const lineOf = (markdown, idx) => markdown.split("\n").find((l) => l.trimStart().startsWith(`- [${idx}] `)) ?? "";
 
 /** The suggestion that is exactly the address typed: Chrome lists it as "<address>, 1 of 2", a bare origin without its
  *  last slash, and on the new tab page an address from history as "<address>, press Tab then Enter to Remove
  *  Suggestion., 1 of 8" (measured 2026-11-17). Null when none or several, so nothing else offered is ever pressed. */
 export function suggestionOf(markdown, url) {
-  const hits = markdown.split("\n").filter((l) => { const m = /\[\d+\] AXStaticText = "(.*?)(?:, press Tab then Enter to Remove Suggestion\.)?, \d+ of \d+"/.exec(l); return m && (m[1] === url || m[1] === url.replace(/\/$/, "")) && /actions=\[[^\]]*press/.test(l); });
+  const hits = markdown.split("\n").filter((l) => { const m = /^\s*- \[\d+\] AXStaticText = "(.*?)(?:, press Tab then Enter to Remove Suggestion\.)?, \d+ of \d+"/.exec(l); return m && (m[1] === url || m[1] === url.replace(/\/$/, "")) && /actions=\[[^\]]*press/.test(l); });
   return hits.length === 1 ? Number(/\[(\d+)\]/.exec(hits[0])[1]) : null;
 }
 
@@ -364,7 +369,7 @@ export function listedIn(markdown = "", url = "") {
 /** The new tab page's search box: the page's one text area ("Ask Google" in 2026; the label changes, the role has not).
  *  Null when none or several. */
 export function searchBoxOf(markdown) {
-  const hits = markdown.split("\n").filter((l) => /\[\d+\] AXTextArea\b/.test(l));
+  const hits = markdown.split("\n").filter((l) => /^\s*- \[\d+\] AXTextArea\b/.test(l));
   return hits.length === 1 ? Number(/\[(\d+)\]/.exec(hits[0])[1]) : null;
 }
 
@@ -376,7 +381,7 @@ export function withoutColumns(markdown) {
   for (const l of markdown.split("\n")) {
     const d = l.search(/\S/);
     if (skip >= 0 && d > skip) continue;
-    skip = /\] AXColumn\b/.test(l) ? d : -1;
+    skip = /^\s*- \[\d+\] AXColumn\b/.test(l) ? d : -1;
     if (skip < 0) out.push(l);
   }
   return out;
@@ -386,7 +391,7 @@ export function withoutColumns(markdown) {
  *  no row or several hold it. A table is also exposed by column, so the text's line under an AXColumn is not a row. */
 export function rowOf(markdown, text) {
   const L = markdown.split("\n"), depth = (l) => l.search(/\S/), rows = [];
-  L.forEach((l, i) => { if (/\] AXRow\b/.test(l)) { let j = i + 1; while (j < L.length && depth(L[j]) > depth(l)) j++; rows.push(L.slice(i, j)); } });
+  L.forEach((l, i) => { if (/^\s*- \[\d+\] AXRow\b/.test(l)) { let j = i + 1; while (j < L.length && depth(L[j]) > depth(l)) j++; rows.push(L.slice(i, j)); } });
   const hits = rows.filter((r) => r.some((l) => l.includes(`"${text}"`)));
   return hits.length === 1 ? hits[0].join("\n") : null;
 }
@@ -394,8 +399,8 @@ export function rowOf(markdown, text) {
 /** The tab strip's entry for a page title (Chrome labels a tab "<title> - Memory usage …" or "<title> - Inactive
  *  tab …"); null when none or several, so a tab is closed only by a title that is on one tab. */
 export function tabOf(markdown, title) {
-  const hits = markdown.split("\n").filter((l) => ['"', ...NOTES].some((s) => l.includes(`AXRadioButton "${title}${s}`)));
-  return hits.length === 1 ? Number(/\[(\d+)\]/.exec(hits[0])[1]) : null;
+  const hits = stripOf(markdown).filter((x) => x.title === title);
+  return hits.length === 1 ? hits[0].index : null;
 }
 
 /** The tab strip's entries in their order, as { index, title }: the window's radio buttons outside the page. */
@@ -404,8 +409,8 @@ export function stripOf(markdown) {
   let skip = -1;   // inside a web area: the page's, or a side panel's
   for (const l of markdown.split("\n")) {
     if (skip >= 0 && depth(l) > skip) continue;
-    skip = /\] AXWebArea/.test(l) ? depth(l) : -1;
-    const m = /\[(\d+)\] AXRadioButton "([^"]*)"/.exec(l);
+    skip = /^\s*- \[\d+\] AXWebArea/.test(l) ? depth(l) : -1;
+    const m = /^\s*- \[(\d+)\] AXRadioButton "([^"]*)"/.exec(l);
     if (m) out.push({ index: Number(m[1]), title: m[2].replace(TAB_NOTE, "") });
   }
   return out;
@@ -454,11 +459,11 @@ export function sameTab(title, name) {
 /** Whether the tree holds this tab's page: the check that a command is about to act in its own tab. A title that only
  *  begins the same ("Token", "Token Sale") is another page. A page with no title is told by the address bar. */
 export function holdsPage(markdown, title, url = "") {
-  const page = /AXWebArea "([^"]*)"/.exec(markdown.split("\n").find((l) => /\] AXWebArea/.test(l)) ?? "")?.[1];
+  const page = /AXWebArea "([^"]*)"/.exec(markdown.split("\n").find((l) => /^\s*- \[\d+\] AXWebArea/.test(l)) ?? "")?.[1];
   if (page === undefined) return false;
-  if (page) return page === title || sameTitle(page, title) || sameTitle(title, page);
-  const bar = /AXTextField "Address and search bar" = "([^"]*)"/.exec(markdown)?.[1];
-  return Boolean(bar) && url.replace(/^https?:\/\/(www\.)?/, "").startsWith(bar.replace(/^https?:\/\/(www\.)?/, ""));
+  if (page) return page === title || sameTitle(page, title) || sameTitle(title, page) || (title.includes('"') && page === title.slice(0, title.indexOf('"')));   // the tree cuts a name at its first quote
+  const plain = (x) => x.replace(/^https?:\/\/(www\.)?/, ""), bar = plain(barOfTree(markdown) ?? ""), full = plain(url);
+  return bar !== "" && full.startsWith(bar) && (full === bar || bar.endsWith("/") || /[/?#]/.test(full[bar.length]));
 }
 
 /** The tab claims of one browser, as { tab_id, window_id, session, cwd }. */
@@ -478,7 +483,7 @@ export function onlyMatch(texts, re) {
 /** .env text with NAME set to value, every other line kept. */
 export function withEnv(text, name, value) {
   // A value with spaces (a WordPress application password) breaks `. .env` unquoted; single quotes keep it literal.
-  const v = /^[\w.\/:@+-]*$/.test(value) ? value : value.includes("'") ? JSON.stringify(value) : `'${value}'`;
+  const v = /^[\w.\/:@+-]*$/.test(value) ? value : `'${value}'`;   // `key-to-env` refuses a value with a single quote or a line break
   return [...text.split("\n").filter((l) => l && !l.startsWith(`${name}=`)), `${name}=${v}`].join("\n") + "\n";
 }
 
@@ -489,8 +494,28 @@ export function writePrivate(file, text) { if (existsSync(file)) chmodSync(file,
 /** Whether git would leave this file out of a commit. True outside a repository and where there is no git. */
 export function ignoredByGit(file) { return spawnSync("git", ["check-ignore", "-q", path.basename(file)], { cwd: path.dirname(path.resolve(file)), stdio: "ignore" }).status !== 1; }
 
-/** The tree with a label that spans lines put on one line (an extension's toolbar button names itself on two). */
-export const oneLine = (markdown) => markdown.split("\n").reduce((out, l) => { if (/^\s*- /.test(l) || !out.length) out.push(l); else out[out.length - 1] += ` ${l.trim()}`; return out; }, []).join("\n");
+/** The tree with every element on one line. A text can span lines (an extension's button, a text area), and a page can
+ *  write into one what looks like a line of the tree: a second address bar, a button with another button's number
+ *  (measured 2026-12-29, Chrome 159). So with the driver's structured elements at hand, their texts are put on one line
+ *  first, and then a numbered line counts only with the next higher number and that element's own role and depth. */
+export function oneLine(markdown, elements = []) {
+  const E = new Map((elements ?? []).map((e) => [e.element_index, e])), long = new Set((elements ?? []).flatMap((e) => [e.label, e.value]).filter((x) => typeof x === "string" && x.includes("\n")));
+  for (const x of long) for (const q of ['"', "("]) {
+    const start = q + x.slice(0, x.indexOf("\n") + 1);
+    for (let i = markdown.indexOf(start), n; i >= 0; i = markdown.indexOf(start, i + 1)) {
+      for (n = start.length - 1; n < x.length && markdown[i + 1 + n] === x[n]; n++);   // the tree may cut a long text
+      markdown = markdown.slice(0, i + 1) + x.slice(0, n).replace(/\s*\n\s*/g, " ") + markdown.slice(i + 1 + n);
+    }
+  }
+  const out = [], whole = E.get(0)?.depth === 0;   // the driver lists every numbered element, from the window on (190 of 190, measured 2026-12-29)
+  let last = -1;
+  for (const l of markdown.split("\n")) {
+    const m = /^(\s*)- (?:\[(\d+)\] )?(AX\w+)?/.exec(l), i = m?.[2] === undefined ? null : Number(m[2]), e = i === null ? null : E.get(i);
+    const real = m && (i === null || !whole || (i > last && e?.role === m[3] && e.depth * 2 === m[1].length));
+    if (real || !out.length) { out.push(l); if (i !== null) last = i; } else out[out.length - 1] += ` ${l.trim()}`;
+  }
+  return out.join("\n");
+}
 
 /** The tree with each element's name in quotes, where the tree gives it only as a description: Brave prints a toolbar
  *  button, a tab, the address bar and a link as `AXButton (New Tab)` (measured 2026-12-08, Brave 1.86), while every
@@ -505,7 +530,7 @@ export function labelled(markdown, elements = []) {
 }
 
 /** The tree as every finder reads it. */
-export const treeOf = (answer) => labelled(oneLine(answer.tree_markdown ?? ""), answer.elements);
+export const treeOf = (answer) => labelled(oneLine(answer.tree_markdown ?? "", answer.elements), answer.elements);
 
 const PLAIN = /^(Group|Cell|List|Unknown|Splitter|ScrollArea|GenericElement|Section|LayoutItem|LayoutArea)$/;
 
@@ -621,12 +646,16 @@ export function lock(dir, key, wait = 30) {
   const alive = (p) => { try { process.kill(p, 0); return true; } catch (e) { return e.code === "EPERM"; } };
   const tried = (fn) => { try { fn(); return true; } catch (e) { if (["EEXIST", "ENOENT", "EINVAL", "ENOTEMPTY"].includes(e.code)) return false; throw e; } };   // another command was first
   const nameOf = (f) => { try { return readFileSync(f, "utf8"); } catch { return null; } }, ageOf = () => { try { return Date.now() - statSync(d).mtimeMs; } catch { return 0; } };
-  const free = () => { const old = `${d}.done-${me}`; if (nameOf(owner) === me && tried(() => renameSync(d, old))) rmSync(old, { recursive: true, force: true }); };   // for the others it goes in one step
+  let freed = false;   // not asked of the file: another command may hold the name in its hand for a moment, and would put it back
+  const free = () => { const old = `${d}.done-${me}`; if (!freed && tried(() => renameSync(d, old))) rmSync(old, { recursive: true, force: true }); freed = true; };   // for the others it goes in one step
+  /** A live holder's name that a command moved aside and, because it died, never put back. */
+  const strayed = () => { try { return readdirSync(d).find((f) => f.startsWith("gone-") && alive(Number(nameOf(path.join(d, f)))) && !alive(Number(f.slice(5)))); } catch { return undefined; } };
   const sign = () => tried(() => writeFileSync(owner, me, { flag: "wx" }));   // only where no name stands
   for (let t = 0; ; t += 0.2) {
     if (tried(() => mkdirSync(d)) && sign()) return free;
-    const held = nameOf(owner);
-    if (held ? !alive(Number(held)) : ageOf() > 60_000) {
+    const held = nameOf(owner), stray = held ? undefined : strayed();
+    if (stray) tried(() => renameSync(path.join(d, stray), owner));
+    else if (held ? !alive(Number(held)) : ageOf() > 60_000) {
       if (!held) { if (sign()) return free; }   // its maker died before it wrote its name
       else if (tried(() => renameSync(owner, aside))) {
         if (nameOf(aside) === held) { rmSync(aside, { force: true }); if (sign()) return free; }
@@ -682,11 +711,23 @@ function begin(tool, args) {
   for (const f of readdirSync(dir)) try { if (Date.now() - statSync(path.join(dir, f)).mtimeMs > 60_000) rmSync(path.join(dir, f), { force: true }); } catch { /* another command took it */ }
   spawn("/bin/sh", ["-c", 'umask 077; cua-driver call "$0" "$1" --socket "$2" >"$3.out" 2>"$3.err"; echo $? >"$3.tmp"; mv "$3.tmp" "$3.code"', tool, JSON.stringify(args), DRIVER, file], { stdio: "ignore", detached: true }).unref();
   let got = null;
-  return { answer: () => {
+  const sent = { answer: () => {
     if (got || !existsSync(`${file}.code`)) return got;
     const [code, out, err] = ["code", "out", "err"].map((x) => { const t = readFileSync(`${file}.${x}`, "utf8"); rmSync(`${file}.${x}`, { force: true }); return t; });
+    SENT.delete(sent);
     return (got = answered(tool, Number(code), out, err));
   } };
+  SENT.add(sent); return sent;
+}
+const SENT = new Set();   // actions that the driver has not answered yet
+/** Waits, at most 3 s, until the driver has answered everything that was sent: the browser's lock is not given up while an
+ *  action of this command may still land. */
+function drain() {
+  for (let left = 3; left > 0; left -= 0.05) {
+    for (const x of [...SENT]) try { x.answer(); } catch { /* it failed, so it does not land */ }
+    if (!SENT.size) return;
+    nap(0.05);
+  }
 }
 
 /** Starts the tool's own driver when it does not answer, without the drawn cursor, which costs 1.4 s an action. */
@@ -724,6 +765,12 @@ export function openOf(windows = [], keep = null) {
   return seen.length ? titled.filter((x) => x.is_on_screen || x.window_id === keep) : titled;   // the kept window stays in, minimised too, so no other one is taken for it
 }
 
+/** A window's accessibility title, which ends in the profile's name; undefined when the window is closed and only listed
+ *  still, null when it is on a desktop that is not on show. */
+function shownTitle(pid, window_id) {
+  try { const s = cua("get_window_state", { pid, window_id, include_screenshot: false, max_elements: 1 }); return s.background_input?.exact_window?.status === "ax_unresolved" ? null : /AXWindow "([^"]*)"/.exec(s.tree_markdown ?? "")?.[1]; } catch (e) { if (/not installed/.test(e.message)) throw e; return undefined; }
+}
+
 function profileWindows(browser, keep = null) {
   const procs = allProcs();
   if (browser) {   // a browser of the tool's own: every window is its own, so no profile is asked
@@ -731,7 +778,7 @@ function profileWindows(browser, keep = null) {
     if (!mine) throw new CantRun(`browser "${browser}" is not running: \`launch ${browser}\``);
     APP = APPS[mine.app]; measured();
     const all = openOf(cua("list_windows", { pid: mine.pid }).windows, keep);
-    return { dir: `browser ${browser}`, pid: mine.pid, name: "", only: true, all, flag: procs.find((x) => x.pid === mine.pid).args.includes(FLAG), windows: all.map((x) => ({ window_id: x.window_id, title: `${x.title}${APP.title}` })) };
+    return { own: true, dir: `browser ${browser}`, pid: mine.pid, name: "", only: true, all, flag: procs.find((x) => x.pid === mine.pid).args.includes(FLAG), windows: all.map((x) => ({ window_id: x.window_id, title: `${x.title}${APP.title}` })) };
   }
   measured();
   const mains = procs.filter((p) => mainOf(APP, p.args));
@@ -743,12 +790,10 @@ function profileWindows(browser, keep = null) {
   const { dir, shown, only } = p;
   const pid = ownChrome(mains);
   if (!pid) throw new CantRun(`not one ${APP.process} without its own --user-data-dir is running`);
-  const all = (cua("list_windows", { pid }).windows ?? []).filter((x) => x.title);
-  const windows = all.map((x) => ({
-    window_id: x.window_id,
-    title: (/AXWindow "([^"]*)"/.exec(cua("get_window_state", { pid, window_id: x.window_id, include_screenshot: false, max_elements: 1 }).tree_markdown ?? "") ?? [])[1],
-  })).filter((w) => ofProfile(w.title, shown, only));
-  return { dir, pid, name: shown, only, windows, all, flag: mains.find((x) => x.pid === pid).args.includes(FLAG) };
+  // a closed pop-up stays in the list, off the screen, and has no tree; a minimised window, or one on another desktop, has one
+  const named = (cua("list_windows", { pid }).windows ?? []).filter((x) => x.title).map((x) => ({ ...x, shown: shownTitle(pid, x.window_id) })), all = named.filter((x) => x.is_on_screen || x.shown !== undefined), off = named.filter((x) => x.shown === null).map((x) => x.window_id);
+  const windows = all.map((x) => ({ window_id: x.window_id, title: x.shown ?? "" })).filter((w) => ofProfile(w.title, shown, only));
+  return { dir, pid, name: shown, only, windows, all, off, flag: mains.find((x) => x.pid === pid).args.includes(FLAG) };
 }
 
 // the front app as "<pid> <name>": two browsers share a name, so the pid is what tells them apart
@@ -761,18 +806,21 @@ function readTree(t) {
   for (let waited = 0; ; waited += 0.4) {
     s = cua("get_window_state", { pid: t.pid, window_id: t.window_id, include_screenshot: false, max_elements: 4000 });
     s.tree_markdown = treeOf(s);
-    for (const k of secretsIn(s.tree_markdown)) KNOWN.add(k);
+    for (const k of secretsIn(s.tree_markdown, s.elements)) KNOWN.add(k);
+    if (s.background_input?.exact_window?.status === "ax_unresolved" && waited >= 2) throw new OffDesktop(t.window_id);
     if (waited >= 8 || compact(s.tree_markdown).length) break;
     sleep(0.2);
   }
   return s;
 }
 
+/** Ends the command at the browser's own question about remote debugging. */
+function noDebugging(s) { if (debugPromptOf(s.tree_markdown)) { console.log("The browser asks whether a program may debug it, which would open every tab and cookie of this profile: the answer is yours, not an agent's."); process.exit(2); } return s; }
+
 function snapshot(t, ownerStep = "The page asks for your password or passkey: that step is yours.") {
   const s = readTree(t);
   if (ownerStepOf(s.tree_markdown)) { console.log(ownerStep); process.exit(2); }
-  if (debugPromptOf(s.tree_markdown)) { console.log("The browser asks whether a program may debug it, which would open every tab and cookie of this profile: the answer is yours, not an agent's."); process.exit(2); }
-  return s;
+  return noDebugging(s);
 }
 
 /** How long a command watches the page at most, in seconds, and how long while the page says that it is loading. */
@@ -790,14 +838,15 @@ export function movedOf(was, markdown, lines, address) {
   return {
     changed: address !== was.address || lines.length !== was.lines.length || lines.some((l) => !all.has(l.trim())),
     real: address !== was.address || lines.length !== was.lines.length || now.some((l) => !had.has(l)),
-    loading: outside.some((l, i) => !page.has(i) && /\] AXButton "Stop"/.test(l)) || lines.some((l) => busy(l.trim()) && !had.has(still(l))),
+    loading: outside.some((l, i) => !page.has(i) && /^\s*- \[\d+\] AXButton "Stop"/.test(l)) || lines.some((l) => busy(l.trim()) && !had.has(still(l))),
     sign: `${address}\n${now.join("\n")}`,
   };
 }
 
-/** Whether a refusal says only that the element was named from an older read. The driver did nothing then, so the same
+/** Whether a refusal says only that the element was named from an older read, or that the window was just then drawn in
+ *  another size (macOS moves it while the desktop changes, seen 2026-12-29). The driver did nothing then, so the same
  *  action may be sent again; every other refusal stands, and an action that was sent is never sent twice. */
-export const staleRef = (code) => /stale_element|invalid_snapshot|snapshot_(?:expired|superseded)/i.test(String(code ?? ""));
+export const staleRef = (code) => /px_frame_mismatch|stale_element|invalid_snapshot|snapshot_(?:expired|superseded)/i.test(String(code ?? ""));
 
 /** Starts an action and reads the window while the driver still waits, until `judge(s, answer, waited)` gives a state.
  *  `act(s)` starts the action on what the read `s` holds, or returns null when the element is not there any more. The
@@ -817,21 +866,17 @@ function watch(t, s, act, judge) {
   }
 }
 
-/** The driver says a refusal at once (0.1 s, measured 2026-12-29) and then waits a second after an action that it did. So
- *  a change on the page is taken for the action's only after this many seconds, or with the answer. */
-const REFUSES = 0.7;
-
 /** Watches the page after an action until it has settled: it changed, two reads in a row agree, and it is not loading.
  *  No fixed wait: a quick page is done in half a second, a slow one gets up to `limit`, and the caller is told which it
- *  was ("settled", "again", "same", "changing", "loading"). With only a counting number changed, the driver's answer is awaited
- *  first, because the number may have counted by itself. */
+ *  was ("settled", "again", "same", "changing", "loading"). The driver's answer is always awaited: what moved on the page may
+ *  have moved by itself, while the driver refused. */
 function settle(t, s, was, limit, act = null) {
   let last = null, worked = false;   // worked: the page showed something else for a moment, or said that it was busy
   return watch(t, s, act, (x, answer, waited) => {
     const now = movedOf(was, x.tree_markdown, compact(x.tree_markdown), addressOf(x)), quiet = last === now.sign;
     last = now.sign; worked ||= now.real || now.loading;
     if (quiet && !now.loading && worked && !now.changed && answer) return "again";   // it answered with the text that stood there before
-    if (quiet && !now.loading && (now.real ? !act || answer || waited >= REFUSES : now.changed && (!act || answer))) return "settled";
+    if (quiet && !now.loading && now.changed && (!act || answer)) return "settled";
     if (waited < (now.loading ? Math.max(limit, LIMIT.loading) : limit) || (act && !answer && waited < limit + 3)) return null;
     return now.loading ? "loading" : now.changed ? "changing" : "same";
   });
@@ -850,15 +895,19 @@ function scrolled(t, s, act) {
   const r = watch(t, s, act, (x, answer, waited) => {
     const y = placeOf(x), text = compact(x.tree_markdown).join("\n"), sign = `${y}\n${text}`, quiet = sign === last;
     last = sign;
-    if (quiet && (y !== y0 || (y0 === null && text !== was))) return "settled";
+    if (quiet && answer && (y !== y0 || (y0 === null && text !== was))) return "settled";
     return waited < (y === y0 && answer ? 1.2 : LIMIT.scroll) ? null : y === y0 && text === was ? "same" : "changing";
   });
   const y = placeOf(r.s);
   return { ...r, moved: y !== null && y0 !== null ? y !== y0 : r.state !== "same" };   // by the place alone when there is one: a clock on the page is not a movement
 }
 
-/** Reads the window until `ok(s)` holds, at most `limit` seconds. */
-const until = (t, s, ok, limit, act = null) => watch(t, s, act, (x, answer, waited) => (ok(x) ? "settled" : waited >= limit ? "same" : null)).s;
+/** Reads the window until `ok(s)` holds, at most `limit` seconds. A refusal ends the command: what follows would build on it. */
+function until(t, s, ok, limit, act = null) {
+  const r = watch(t, s, act, (x, answer, waited) => (ok(x) ? "settled" : waited >= limit ? "same" : null));
+  if (r.state === "refused") { console.log(`refused by cua-driver: ${refusalOf(r.answer)}; nothing opened`); process.exit(1); }
+  return r.s;
+}
 
 /** "covered" when the window sits fully under other windows of this browser, "off" when it is not on the screen
  *  (minimized, another Space: not measured, so only said), else null. With FLAG Chrome hides no covered page. */
@@ -871,9 +920,15 @@ function hiddenOf(t) {
   return covered(mine.bounds, inFront, scr.width ? { x: 0, y: 0, width: scr.width, height: scr.height } : null) ? "covered" : null;
 }
 
-/** The host in the browser's own address bar, "" when none shows. Never read from the page: a page can hold a field of that name. */
-export const barHostOf = (tree) => { const L = tree.split("\n"), page = new Set(pageParts(L).idx); return hostOf(/AXTextField "Address and search bar" = "([^"]*)"/.exec(L.filter((_, i) => !page.has(i)).join("\n"))?.[1] ?? ""); };
-const addressOf = (s) => /AXTextField "Address and search bar" = "([^"]*)"/.exec(s.tree_markdown)?.[1] ?? titleOf(s);   // a window with no toolbar: its title
+/** What the browser's own address bar shows, or null. Never read from the page or from a title: both can hold a text that
+ *  looks like the bar. */
+export function barOfTree(tree) {
+  const L = tree.split("\n"), page = new Set(pageParts(L).idx);
+  for (let i = 0; i < L.length; i++) { const m = page.has(i) ? null : /^\s*- (?:\[\d+\] )?AXTextField "Address and search bar" = "([^"]*)"/.exec(L[i]); if (m) return m[1]; }
+  return null;
+}
+export const barHostOf = (tree) => hostOf(barOfTree(tree) ?? "");
+const addressOf = (s) => barOfTree(s.tree_markdown) ?? titleOf(s);   // a window with no toolbar: its title
 const titleOf = (s) => pageOf(/AXWindow "([^"]*)"/.exec(s.tree_markdown.split("\n")[0])?.[1] ?? "");
 const STALE = ({ tab, page }) => `The tab shows "${tab}" but its tree still holds "${page}": the browser has not updated the page. Bring the window forward (\`open\` does), then try again.`;
 const COVERED = (id, acting = true) => `Window ${id} is fully under another window of this browser, so it has paused its page, and raising it above the browser's other windows did not wake it: ${acting ? "a press would land unseen, so nothing was done" : "what follows may be old"}. \`open\` brings the window forward, and \`doctor\` has the one-time fix; moving the window does not wake the page (measured 2026-11-17).`;
@@ -1009,7 +1064,9 @@ export function planOf(file, given = {}) {
     if (args.some((x) => typeof x !== "string" || x.startsWith("--"))) no(`step "${id}": arguments are text, and the only flags are --ui, --json and --raw`);
     if (args.length < arity[0] || args.length > arity[1]) no(`step "${id}": ${verb} takes ${arity[0] === arity[1] ? arity[0] : `${arity[0]} to ${arity[1]}`} arguments`);
     const filled = args.map((x) => x.replace(/\{(\w+)\}/g, (all, n) => (Object.hasOwn(vars, n) ? given[n] : no(`step "${id}": {${n}} is not a declared variable`))));
-    if ((verb === "fill" || verb === "type") && SECRET_FIELD.test(filled[0])) no(`step "${id}": "${filled[0]}" is a secret field, your step: a run never fills one`, 2);
+    if (filled.some((x) => x.startsWith("--"))) no(`step "${id}": a variable's value may not begin with --`);
+    const field = verb === "key" ? filled[1] ?? "" : ["fill", "type"].includes(verb) ? filled[0] : "";
+    if (SECRET_FIELD.test(field)) no(`step "${id}": "${field}" is a secret field, your step: a run never fills one`, 2);
     if (verb === "open" && !/^https?:\/\//.test(filled[0])) no(`step "${id}": open takes an http or https address`);
     if (verb === "wait" && filled[1] !== undefined && !(Number(filled[1]) > 0 && Number(filled[1]) <= 300)) no(`step "${id}": a wait is 1 to 300 seconds`);
     return { id, verb, argv: [verb === "assert" ? "find" : verb, ...filled, ...flags] };
@@ -1040,25 +1097,26 @@ export function runSteps(plan, { exec, from = null, say = console.log, row = () 
 
 /** Runs beside a command: when the browser `pid` takes the front from another app, that app is put back at once. The
  *  browser's own New Tab button and address bar bring Chrome 159 and Brave forward (measured 2026-12-29), and no other way
- *  to open a tab avoids it. It ends by itself: half a second after the command, after 30 s, after three times (then a
+ *  to open a tab avoids it. It ends by itself: half a second after the command, after 90 s, after three times (then a
  *  person wants the browser there), or at once when the browser was in front from the start. */
 export const FRONT_GUARD = `ObjC.import("AppKit"); ObjC.bindFunction("getppid", ["int", []]);
-function run([pid, parent]) {
-  const ws = $.NSWorkspace.sharedWorkspace, spin = (s) => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(s)), had = String(ObjC.deepUnwrap(ws.runningApplications.valueForKey("processIdentifier"))).split(",");
+function run([pid, parent, first, known]) {
+  const ws = $.NSWorkspace.sharedWorkspace, spin = (s) => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(s)), had = known.split(",");
   const mine = (a, p) => /^\\d+$/.test(pid) ? p === Number(pid) : !had.includes(String(p)) && ObjC.unwrap(a.bundleIdentifier) === pid;   // a number, or the bundle id of a browser that is about to start
-  let app = ws.frontmostApplication, left = null;
-  if (mine(app, Number(app.processIdentifier))) return "in front already";
-  for (let t = 0, times = 0; t < 30 && times < 3; t += 0.03) {
+  let app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(first)), left = null;   // the app that was in front when the command began: this script needs a moment to start
+  if (app.isNil() || mine(app, Number(first))) return "in front already";
+  for (let t = 0, times = 0; t < 90 && times < 3; t += 0.03) {
     spin(0.03);
-    const now = ws.frontmostApplication, p = Number(now.processIdentifier);
+    const now = ws.frontmostApplication; if (now.isNil()) continue;
+    const p = Number(now.processIdentifier);
     if (mine(now, p)) { app.activateWithOptions(2); times += 1; spin(0.15); } else if (p > 0) app = now;
     if (left === null && Number($.getppid()) !== Number(parent)) left = t + 0.5;
     if (left !== null && t >= left) break;
   }
   return "done";
 }`;
-function guardFront(pid) {
-  spawn("osascript", ["-l", "JavaScript", "-e", FRONT_GUARD, String(pid), String(process.pid)], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+function guardFront(pid, before, known = []) {   // before: "<pid> <name>" of the app in front; known: the browsers that run already
+  spawn("osascript", ["-l", "JavaScript", "-e", FRONT_GUARD, String(pid), String(process.pid), String(parseInt(before, 10)), known.join(",")], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
 }
 
 /** Loads an address, in the background when the browser allows it. `own` is the session's tab; without it, a new tab
@@ -1066,20 +1124,20 @@ function guardFront(pid) {
 function goTo(t, start, url, own) {
   const here = { pid: t.pid, window_id: t.window_id };
   let s = start, known = null;
-  const barOf = (x) => elementOf(x.tree_markdown, "Address and search bar", "AXTextField"), put = (find) => (x) => { const i = find(x); return i === null ? null : begin("set_value", { ...here, element_index: i, snapshot_id: x.snapshot_id, value: url }); };
+  const barOf = (x) => elementOf(outsideOf(x.tree_markdown), "Address and search bar", "AXTextField"), put = (find) => (x) => { const i = find(x); return i === null ? null : begin("set_value", { ...here, element_index: i, snapshot_id: x.snapshot_id, value: url }); };
   if (!own) {
     // the window by Apple Events, found before the new tab makes this window one more "New Tab"; only the last way below
     // needs it, and only with several windows, so a browser with one window is never asked (no macOS prompt)
     if (t.all.length > 1) try { known = eventWindowOf(JSON.parse(appleEvent("tabs", t.pid)), titleOf(s), stripOf(s.tree_markdown)); } catch { /* the title rule below still applies */ }
-    const tab = elementOf(s.tree_markdown, "New Tab", "AXButton");
+    const tab = elementOf(outsideOf(s.tree_markdown), "New Tab", "AXButton");
     if (tab === null) { console.log("no single New Tab button in the window"); return 1; }
     const tabs = stripOf(s.tree_markdown).length;   // one more than now, not only a "New Tab" on show: the active tab may have been one already
-    s = until(t, s, (x) => titleOf(x) === "New Tab" && barOf(x) !== null && stripOf(x.tree_markdown).length > tabs, 4, (x) => { const i = elementOf(x.tree_markdown, "New Tab", "AXButton"); return i === null ? null : begin("click", { ...here, element_index: i, snapshot_id: x.snapshot_id, action: "press" }); });
+    s = until(t, s, (x) => titleOf(x) === "New Tab" && barOf(x) !== null && stripOf(x.tree_markdown).length > tabs, 4, (x) => { const i = elementOf(outsideOf(x.tree_markdown), "New Tab", "AXButton"); return i === null ? null : begin("click", { ...here, element_index: i, snapshot_id: x.snapshot_id, action: "press" }); });
     if (stripOf(s.tree_markdown).length <= tabs) { console.log("the new tab did not open; nothing opened"); return 1; }
   }
   const bar = barOf(s);
   if (bar === null || (!own && titleOf(s) !== "New Tab")) { console.log("the new tab did not open; nothing opened"); return 1; }
-  s = until(t, s, (x) => (/AXTextField "Address and search bar" = "([^"]*)"/.exec(x.tree_markdown)?.[1] ?? "").includes(url.replace(/^https?:\/\//, "").slice(0, 40)), 2, put(barOf));   // the address stands in the bar before anything is sent
+  s = until(t, s, (x) => (barOfTree(x.tree_markdown) ?? "").includes(url.replace(/^https?:\/\//, "").slice(0, 40)), 2, put(barOf));   // the address stands in the bar before anything is sent
   const was = { address: addressOf(s), lines: compact(s.tree_markdown) };   // with the address in the bar: only what comes after it is an answer
   const at = barOf(s) ?? bar;   // its place in this read, which is the one named below
   const offered = () => (cua("list_windows", { pid: t.pid }).windows ?? []).filter((x) => x.is_on_screen && !x.title).flatMap((x) => {   // the suggestions are a window of their own
@@ -1097,7 +1155,7 @@ function goTo(t, start, url, own) {
     s = snapshot(t); const box = !own || titleOf(s) === "New Tab" ? searchBoxOf(s.tree_markdown) : null;   // on any other page a text area is that page's own field
     if (box !== null) s = until(t, s, (x) => suggestionOf(x.tree_markdown, url) !== null, 2, put((x) => searchBoxOf(x.tree_markdown)));
     const row = box === null ? null : suggestionOf(s.tree_markdown, url);
-    if (row !== null) { cua("click", { ...here, element_index: row, snapshot_id: s.snapshot_id, action: "press" }); how = "from the new tab's search box, in the background"; }
+    if (row !== null) { go = (x) => { const at = suggestionOf(x.tree_markdown, url); return at === null ? null : begin("click", { ...here, element_index: at, snapshot_id: x.snapshot_id, action: "press" }); }; how = "from the new tab's search box, in the background"; }
     else {   // last: an Apple Event to this browser's pid, which brings it forward. By the window's and tab's ids when known, so several windows titled New Tab do not stop it
       const id = own?.win ?? known?.id ?? appleEvent("id", t.pid, "New Tab"), r = own ? appleEvent("goTab", t.pid, id, own.tab, url) : /^\d+$/.test(id) ? appleEvent("go", t.pid, id, url) : id;
       if (r !== "opened") { console.log(`${r}${own ? "" : " (a new tab was left open)"}`); return 1; }
@@ -1124,16 +1182,21 @@ function signIn(t, start, site, provider, account) {
   let picked = null, last = "";   // picked: the text of the page on which the account was pressed
   for (let waited = 0; waited < 40; waited += 0.5) {
     sleep(0.5);
-    const pop = (cua("list_windows", { pid: t.pid }).windows ?? []).find((w) => w.title && w.is_on_screen && !ids.has(w.window_id)), at = pop ? { ...t, window_id: pop.window_id } : t;   // many sites ask in a small window of its own; a closed one stays in the list, off the screen (measured 2026-12-29)
+    const pops = (cua("list_windows", { pid: t.pid }).windows ?? []).filter((w) => w.title && w.is_on_screen && !ids.has(w.window_id) && (t.own || ofProfile(shownTitle(t.pid, w.window_id), t.name, t.only)));   // of this profile: another one may open a window meanwhile
+    if (pops.length > 1) return end(2, `${pops.length} new windows opened; which one is ${name}'s cannot be told, so the sign-in is yours`);
+    const pop = pops[0], at = pop ? { ...t, window_id: pop.window_id } : t;   // many sites ask in a small window of its own; a closed one stays in the list, off the screen (measured 2026-12-29)
     let x; try { x = readTree(at); } catch { continue; }   // the small window closed while it was read
+    noDebugging(x);
     const host = barHostOf(x.tree_markdown), text = page(x), quiet = `${host}\n${text}` === last;
     last = `${host}\n${text}`;
     if (ofProvider(host, provider)) {
-      const own = handOver(text), row = picked === null ? accountOf(text, account) : null;
-      if (own && !(own === "a permission to give" && (row !== null || text === picked))) return end(2, `${name} asks for ${own}: that step is yours, in window ${at.window_id}. Then go on; nothing was typed.`);
+      const row = picked === null ? accountOf(text, account) : null, own = handOver(text, row !== null || text === picked);
+      if (own) return end(2, `${name} asks for ${own}: that step is yours, in window ${at.window_id}. Then go on; nothing was typed.`);
       if (row !== null) { const bad = press(at, x, row); if (bad) return end(1, `refused by cua-driver: ${bad}`); picked = text; last = ""; }
       else if (quiet && picked === null) return end(2, `${name} does not offer ${account} here: sign that account in there yourself, once, in window ${at.window_id}`);
     } else if (!pop && quiet && within(host, site) && startOf(text, provider) === null && !compact(x.tree_markdown).some((l) => WAITING.test(l)) && (picked !== null || waited >= 5)) {
+      const step = ownerStepOf(x.tree_markdown);
+      if (step || /AXSecureTextField/.test(text)) return end(2, `${site} asks for more ("${step ?? "a password"}"): that step is yours. Nothing was typed.`);
       if (text.toLowerCase().includes(account.toLowerCase())) return end(0, `signed in to ${site} with ${name} as ${account}`);
       if (/not (?:allowed|authori[sz]ed|permitted)|access denied|no account|try again|went wrong|couldn.t|could not|failed/i.test(text)) return end(1, `${site} did not take the sign-in: \`read\` shows what it says`);
       return picked !== null ? end(0, `${account} was picked, and ${site} went on. Its page does not name the account: \`read\` it to be sure`) : end(1, `${site} went on, but ${name} did not ask which account: check that it is ${account}`);
@@ -1187,6 +1250,7 @@ export function argsOf(argv) {
 export function main(argv = process.argv.slice(2), { envFile = path.join(process.cwd(), ".env"), state = path.join(process.cwd(), ".local", "chrome-control.json") } = {}) {
   guardOutput(KNOWN);
   process.on("uncaughtException", (e) => {   // one line, not a stack, and exit 5: a rule's refusal is never thrown, it is said with exit 1
+    if (e instanceof OffDesktop) { console.log(e.message); process.exit(3); }
     console.log(e instanceof CantRun ? `cannot run here: ${e.message}` : `the tool failed: ${String(e.message).split("\n")[0]} (a fault of the tool or the machine, not a refusal)`);
     process.exit(5);
   });
@@ -1196,7 +1260,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   const session = opts.session || process.env.CHROME_CONTROL_SESSION || "default", browser = opts.browser || process.env.CHROME_CONTROL_BROWSER || "";
   const appKey = opts.app || process.env.CHROME_CONTROL_APP || "chrome";
   const [cmd, a, b, c] = pos;
-  if (![session, browser || "x", cmd === "launch" || cmd === "quit" ? a ?? "" : "x"].every((n) => /^[\w.-]{1,40}$/.test(n))) { console.log("a session or browser name is letters, digits, dots and dashes"); process.exit(1); }
+  if (![session, browser || "x", cmd === "launch" || cmd === "quit" ? a ?? "" : "x"].every((n) => /^\w[\w.-]{0,39}$/.test(n))) { console.log("a session or browser name is letters, digits, dots and dashes, and begins with a letter or a digit"); process.exit(1); }
   if (!Object.hasOwn(APPS, appKey)) { console.log(`--app is one of: ${Object.keys(APPS).join(", ")}`); process.exit(1); }
   APP = APPS[appKey];
   if (!cmd || cmd === "help") { console.log(USAGE); process.exit(0); }
@@ -1273,7 +1337,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     if (allProcs().some((p) => userDataDirOf(p.args) === dir)) { console.log(`browser "${a}" is already running`); process.exit(1); }
     mkdirSync(dir, { recursive: true });
     if (b) visit(b);
-    guardFront(APP.bundle); sleep(0.3);   // it notes the apps that run now, so your own browser of the same kind is never the new one
+    guardFront(APP.bundle, before, allProcs().filter((x) => x.args.startsWith(APP.path)).map((x) => x.pid)); sleep(0.3);   // it is told the browsers that run now, so your own of the same kind is never the new one
     const r = cua("launch_app", { bundle_id: APP.bundle, creates_new_application_instance: true, additional_arguments: [`--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", FLAG, "--force-renderer-accessibility", ...(b ? [b] : [])] });   // the last flag: the driver asks a browser for its page tree once, and one still starting never gave it (2 of 5, measured 2026-12-29)
     const shows = () => (cua("list_windows", { pid: r.pid }).windows ?? []).some((x) => x.title);
     for (let waited = 0; r.pid && waited < 10 && !(shows() && front() === before); waited += 0.2) sleep(0.2);   // ready to use, and the front app back
@@ -1297,13 +1361,13 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   const leave = () => {   // frees the lock. A kept tab stays on show after its command (operator 2026-12-08); only a `tab` that kept nothing puts the window's tab back
     try { if (shown) { const { pid, win, prev, tab } = shown; shown = null; if (prev && prev !== tab) appleEvent("show", pid, win, prev); } }
     catch (e) { console.log(`the previous tab was not put back: ${e.message.split("\n")[0]}`); }
-    finally { if (free) { free(); free = null; } }
+    finally { if (free) { drain(); free(); free = null; } }
   };
   process.on("exit", leave);
-  if (cmd === "windows" || cmd === "use" || cmd === "release" || cmd === "tab") {
+  if (cmd === "release") { letGo(); rmSync(KEPT, { force: true }); console.log(!kept ? "no kept window" : kept.tab_id ? `released tab ${kept.tab_id}; it stays open` : `released window ${kept.window_id}`); process.exit(0); }   // also when the browser has quit
+  if (cmd === "windows" || cmd === "use" || cmd === "tab") {
     const p = profileWindows(browser);
     if (cmd === "windows") { const tabs = liveTabs(p.pid); p.windows.forEach((w) => { const h = holder(p.pid, w.window_id), here = tabs.filter((c) => c.window_id === w.window_id).map((c) => `${c.session} (tab ${c.tab_id})`); console.log(w.window_id, w.title, h ? `[kept by ${h.session}]` : "", here.length ? `[tabs: ${here.join(", ")}]` : ""); }); process.exit(0); }
-    if (cmd === "release") { letGo(); rmSync(KEPT, { force: true }); console.log(!kept ? "no kept window" : kept.tab_id ? `released tab ${kept.tab_id}; it stays open` : `released window ${kept.window_id}`); process.exit(0); }
     if (!p.windows.some((w) => w.window_id === Number(a))) { console.log(`window ${a} is not a window of ${p.dir}; see \`windows\``); process.exit(1); }
     hold(p.pid, 60);   // the checks and the claim are one step
     const others = liveTabs(p.pid).filter((c) => c.window_id === Number(a) && !mine(c));
@@ -1311,7 +1375,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
       const h = holder(p.pid, Number(a));
       if (h && !mine(h)) refuse(`window ${a} is kept whole by session ${h.session} (${h.cwd}); \`release\` there, or pick another window`);
       if (h) refuse(`this session keeps window ${a} whole; \`release\` first`);
-      guardFront(p.pid);
+      guardFront(p.pid, before);
       const t = { ...p, window_id: Number(a) }, here = { pid: t.pid, window_id: t.window_id }, ask = `The active tab of window ${a} asks for a password or passkey, so someone may be signing in there: no tab was opened, since the session's tab would then stay on show in that window. That sign-in is the owner's step; or pick another window.`;
       // A title or a tab strip that is still changing (a page loading) matches no window; look again a few times before refusing
       let s = snapshot(t, ask), like = windowsLike(eventWindows(t.pid), titleOf(s), stripOf(s.tree_markdown));
@@ -1319,7 +1383,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
       if (like.length > 1) refuse(`window ${a} cannot be told from another window with the same title and tabs; open a page in it first`);
       if (!like.length) refuse(`window ${a} changed while it was read (its title or its tabs moved): no tab was opened; try again`);
       const win = like[0];
-      const add = elementOf(s.tree_markdown, "New Tab", "AXButton");
+      const add = elementOf(outsideOf(s.tree_markdown), "New Tab", "AXButton");
       if (add === null) refuse("no single New Tab button in the window");
       shown = { pid: t.pid, win: win.id, prev: win.active, tab: null };   // from the click on, the previous tab goes back whatever happens
       cua("click", { ...here, element_index: add, snapshot_id: s.snapshot_id, action: "press" }); sleep(2);
@@ -1344,11 +1408,18 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     console.log(`kept window ${a}`); process.exit(0);
   }
   const p = profileWindows(browser, kept?.window_id), w = keptWindow(p.windows, kept, p.name, p.only);
+  if (kept && p.off?.includes(kept.window_id)) throw new OffDesktop(kept.window_id);   // not another window in its place
+  if (!w && p.off?.length) throw new OffDesktop(p.off[0]);
   if (!w) refuse(`no kept window, and not one single window, of ${p.dir}: run \`windows\`, then \`use <id>\` (the tool never opens a window: that takes the screen)`);
-  const t = { ...p, window_id: w.window_id }, other = holder(t.pid, t.window_id);
-  if (other && (other.session !== session || other.cwd !== me.cwd)) { console.log(`window ${t.window_id} is kept by session ${other.session} (${other.cwd}); \`windows\`, then \`use <id>\``); process.exit(1); }
+  const t = { ...p, window_id: w.window_id };
   const myTab = kept?.tab_id && kept.pid === t.pid && kept.window_id === t.window_id ? kept : null;
-  if (!myTab) { const c = tabClaims(CLAIMS, t.pid).find((x) => x.window_id === t.window_id && !mine(x)); if (c && liveTabs(t.pid).some((x) => x.tab_id === c.tab_id)) refuse(`window ${t.window_id} has tabs of session ${c.session}: the active tab there can change between commands. Keep a tab of your own: \`tab ${t.window_id}\``); }
+  const taken = () => {   // refuses a window that another session keeps, whole or by a tab
+    const other = holder(t.pid, t.window_id);
+    if (other && !mine(other)) refuse(`window ${t.window_id} is kept by session ${other.session} (${other.cwd}); \`windows\`, then \`use <id>\``);
+    if (myTab) return;
+    const c = tabClaims(CLAIMS, t.pid).find((x) => x.window_id === t.window_id && !mine(x)); if (c && liveTabs(t.pid).some((x) => x.tab_id === c.tab_id)) refuse(`window ${t.window_id} has tabs of session ${c.session}: the active tab there can change between commands. Keep a tab of your own: \`tab ${t.window_id}\``);
+  };
+  taken();
   /** Puts this session's tab on show when it is not, and waits for its page. Accessibility reads only a window's active
    *  tab, so every command of a tab session holds the lock from here to its end: no other session's command runs in
    *  between, and no command acts on a tab it did not check. The tab stays on show afterwards (operator 2026-12-08: "it
@@ -1374,8 +1445,8 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     }
   };
   if (myTab) hold(t.pid, 60);
-  else if (["press", "fill", "type", "key", "click", "open", "close-tab", "scroll", "collect", "signin"].includes(cmd)) hold(t.pid, 30);
-  if (cmd === "open" || cmd === "close-tab" || cmd === "signin" || (flags.has("--ui") && ["press", "fill", "type", "key"].includes(cmd))) guardFront(t.pid);   // these work the browser's own toolbar and tabs
+  else if (["press", "fill", "type", "key", "click", "open", "close-tab", "scroll", "collect", "signin"].includes(cmd)) { hold(t.pid, 30); taken(); }   // asked again: another session may have taken the window while this command waited
+  if (cmd === "open" || cmd === "close-tab" || cmd === "signin" || (flags.has("--ui") && ["press", "fill", "type", "key"].includes(cmd))) guardFront(t.pid, before);   // these work the browser's own toolbar and tabs
   /** A window fully under other windows of this Chrome is raised above them first, by an Apple Event that sets its place
    *  among Chrome's windows: the front app stays, and the page wakes within about a second (measured 2026-12-08). It is
    *  done before the tab is shown, because the tree of a covered window does not change. */
@@ -1385,7 +1456,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     sleep(1.5); return true;
   };
   const hid = cmd === "open" ? null : hiddenOf(t), raised = hid === "covered" && raiseWindow();
-  let s = myTab ? enter() : cmd === "signin" || cmd === "shot" ? readTree(t) : snapshot(t), stale = staleOf(s.tree_markdown);
+  let s = myTab ? enter() : cmd === "signin" || cmd === "shot" ? noDebugging(readTree(t)) : snapshot(t), stale = staleOf(s.tree_markdown);
   for (let look = 0; stale && look < 4; look++) { sleep(0.3); s = snapshot(t); stale = stillStale(stale, staleOf(s.tree_markdown)); }
   const hidden = raised ? hiddenOf(t) : hid, acts = ["press", "fill", "type", "key", "click", "key-to-env", "wait", "scroll", "collect", "signin"].includes(cmd);
   if (raised && !hidden) console.log(RAISED(t.window_id));
@@ -1393,7 +1464,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   if (stale && acts) { console.log(STALE(stale)); process.exit(3); }   // an index or a value read off an old tree is a guess
   let was = { title: titleOf(s), address: addressOf(s), lines: compact(s.tree_markdown) };
   const here = { pid: t.pid, window_id: t.window_id };
-  const ui = flags.has("--ui"), page = () => (ui ? s.tree_markdown : pageLines(s.tree_markdown));   // a page command acts in the page, never in the browser's own window controls
+  const ui = flags.has("--ui"), page = () => (ui ? outsideOf : pageLines)(s.tree_markdown);   // a page command acts in the page, never in the browser's own window controls, and --ui the other way round
   if (cmd !== "open" && cmd !== "close-tab") stayInside(s);
   const waited = visit(cmd === "open" ? a : addressOf(s), ["press", "fill", "type", "key", "click", "open", "scroll", "collect", "signin"].includes(cmd));
   if (waited > 0) { s = myTab ? enter() : cmd === "signin" ? readTree(t) : snapshot(t); if (cmd !== "open") stayInside(s); was = { title: titleOf(s), address: addressOf(s), lines: compact(s.tree_markdown) }; }   // the page may have moved meanwhile
@@ -1403,11 +1474,12 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     if (!/\.png$/i.test(file)) refuse("a picture is a .png file");
     mkdirSync(path.dirname(file), { recursive: true }); writePrivate(file, "");
     const p = cua("get_window_state", { ...here, include_accessibility_tree: false, max_image_dimension: 1400, screenshot_out_file: file });
-    if (!statSync(file).size) refuse(`no picture: ${refusalOf(p) ?? "cua-driver wrote none (`doctor` checks the Screen Recording permission)"}`);
+    if (existsSync(file)) chmodSync(file, 0o600);   // again: the driver may have put a new file there
+    if (!existsSync(file) || !statSync(file).size) refuse(`no picture: ${refusalOf(p) ?? "cua-driver wrote none (`doctor` checks the Screen Recording permission)"}`);
     console.log(`${file} (${p.screenshot_width ?? "?"} x ${p.screenshot_height ?? "?"}); a picture is not masked, so it may show a key`); process.exit(0);
   }
   // the wheel turns at the middle of the window: the page element's own middle is out of sight on a long page (measured 2026-12-29)
-  const box = t.all.find((w) => w.window_id === t.window_id)?.bounds, scroll = (x, dir, n = 1) => begin("scroll", { ...here, direction: dir, by: "page", amount: n, ...(box ? { x: Math.round(box.width / 2), y: Math.round(box.height * 0.6) } : {}) });
+  const box = t.all.find((w) => w.window_id === t.window_id)?.bounds, scroll = (x, dir, n = 1) => (x !== s && stayInside(x), begin)("scroll", { ...here, direction: dir, by: "page", amount: n, ...(box ? { x: Math.round(box.width / 2), y: Math.round(box.height * 0.6) } : {}) });
   if (cmd === "scroll") {
     const [dir, n] = /^(?:up|down)$/.test(a ?? "") ? [a, b] : ["down", a], times = Number(n ?? 1);
     if (!(times >= 1 && times <= 20)) refuse("scroll [down|up] [1 to 20 screens]");
@@ -1422,7 +1494,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     const most = Number(a ?? 10), seen = new Set(), lines = [];
     if (!(most >= 1 && most <= 100)) refuse("collect [1 to 100 screens]");
     if (opts.out) { mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true }); writePrivate(path.resolve(opts.out), ""); }   // a place that cannot be written is known before the first screen
-    const add = (x) => { for (const l of compact(x.tree_markdown, false, 0).map((y) => y.trim())) if (!seen.has(l)) { seen.add(l); lines.push(mask(l, KNOWN)); } };
+    const add = (x) => { for (const l of compact(x.tree_markdown, false, 0).map((y) => y.trim())) if (!seen.has(l)) { seen.add(l); lines.push(plain(mask(l, KNOWN))); } };
     add(s);
     let i = 0, none = 0;
     for (; i < most && none < 2; i++) {
@@ -1441,14 +1513,17 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     const label = cmd === "key" ? b : a, role = (cmd === "press" ? b : c) ?? "";
     const scope = cmd === "press" && c ? rowOf(page(), c) : page();   // press "<label>" <role> "<row text>"
     if (scope === null) { console.log(`no single table row holds "${c}"`); process.exit(1); }
-    if ((cmd === "fill" || cmd === "type") && SECRET_FIELD.test(a)) { console.log(`refused: "${a}" is a secret field, your step`); process.exit(2); }
+    const writes = cmd !== "press", types = cmd === "key" && !label && /^(?:.|(?:cmd|ctrl|shift)\+v)$/i.test(a ?? "");   // a letter, or a paste, into whatever has the focus
+    if (writes && label && SECRET_FIELD.test(label)) { console.log(`refused: "${label}" is a secret field, your step`); process.exit(2); }
+    if (types && s.tree_markdown.split("\n").some((l) => /^\s*- \[\d+\] AX(?:Secure)?TextField\b/.test(l) && secretOf("", l))) { console.log("refused: this page has a secret field, which may have the focus. Name the field: key <name> \"<label>\""); process.exit(2); }
     const idx = label ? elementOf(scope, label, role) : null;   // a key may go to whatever has the focus
     if (label && idx === null) { console.log(`no single element labelled "${label}"${role ? ` of role ${role}` : ""}${ui ? "" : " on the page (`--ui` asks the browser's own toolbar and tabs)"}`); process.exit(1); }
-    if ((cmd === "fill" || cmd === "type") && secretOf(a, lineOf(scope, idx))) { console.log(`refused: element ${idx} ("${a}") is a secret field, your step`); process.exit(2); }
+    if (writes && idx !== null && secretOf(label, lineOf(scope, idx))) { console.log(`refused: element ${idx} ("${label}") is a secret field, your step`); process.exit(2); }
     const send = { press: ["click", { action: "press" }], fill: ["set_value", { value: b }], type: ["type_text", { text: b }], key: ["press_key", { key: String(a).toLowerCase().split("+").pop(), modifiers: String(a).toLowerCase().split("+").slice(0, -1) }] }[cmd];
     const act = (x) => {   // the element as the read `x` holds it: the first time the one checked above, later the same label found again
-      const tree = ui ? x.tree_markdown : pageLines(x.tree_markdown), i = x === s ? idx : label ? elementOf((cmd === "press" && c ? rowOf(tree, c) : tree) ?? "", label, role) : null;
-      if (label && (i === null || ((cmd === "fill" || cmd === "type") && secretOf(a, lineOf(tree, i))))) return null;
+      if (x !== s) stayInside(x);   // named again from a newer read: the page may have gone elsewhere
+      const tree = (ui ? outsideOf : pageLines)(x.tree_markdown), i = x === s ? idx : label ? elementOf((cmd === "press" && c ? rowOf(tree, c) : tree) ?? "", label, role) : null;
+      if (label && (i === null || (writes && secretOf(label, lineOf(tree, i))))) return null;
       return begin(send[0], { ...here, snapshot_id: x.snapshot_id, ...(i === null ? {} : { element_index: i }), ...send[1] });
     };
     const done = settle(t, s, was, LIMIT[cmd], act), no = done.answer && refusalOf(done.answer);
@@ -1459,17 +1534,19 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   }
   if (cmd === "click") {
     cua("get_window_state", { ...here, include_accessibility_tree: false });   // pixels are read off this capture
-    const done = settle(t, s, was, LIMIT.click, () => begin("click", { ...here, x: Number(a), y: Number(b) })), no = done.answer && refusalOf(done.answer);
+    const done = settle(t, s, was, LIMIT.click, (x) => (x === s ? begin("click", { ...here, x: Number(a), y: Number(b) }) : null)), no = done.answer && refusalOf(done.answer);
     if (no) refuse(`refused by cua-driver: ${no}`);
     if (done.answer && doneOf(done.answer)) console.log(doneOf(done.answer));
     report(t, was, done); process.exit(0);
   }
+  const closeOf = (l) => { const m = /^\s*- \[(\d+)\] AXButton "Close"/.exec(l ?? ""); return m && Number(m[1]); };
+  const press = (i) => { const no = refusalOf(cua("click", { ...here, element_index: i, snapshot_id: s.snapshot_id, action: "press" })); if (no) refuse(`refused by cua-driver: ${no}; nothing closed`); };
   if (cmd === "close-tab" && myTab) {   // the session's own tab, found by its place in the strip, and no other
     if (a) refuse(`this session keeps tab ${myTab.tab_id}: \`close-tab\` with no title closes it, and other tabs are not its to close`);
-    const entry = stripOf(s.tree_markdown)[shownTab.index - 1], L = s.tree_markdown.split("\n"), at = entry ? L.findIndex((l) => l.includes(`[${entry.index}] AXRadioButton`)) : -1;
-    const close = /\[(\d+)\] AXButton "Close"/.exec(L[at + 1] ?? "");
-    if (!close) refuse("no Close button on this session's tab; nothing closed");
-    cua("click", { ...here, element_index: Number(close[1]), snapshot_id: s.snapshot_id, action: "press" }); sleep(1);
+    const entry = stripOf(s.tree_markdown)[shownTab.index - 1], L = s.tree_markdown.split("\n"), at = entry && sameTab(shownTab.title, entry.title) ? L.indexOf(lineOf(s.tree_markdown, entry.index)) : -2;   // the tabs may have moved meanwhile
+    const close = closeOf(L[at + 1]);
+    if (close === null) refuse("no Close button on this session's tab; nothing closed");
+    press(close); sleep(1);
     if (JSON.parse(appleEvent("where", t.pid, myTab.event_window, myTab.tab_id)).win) refuse(`tab ${myTab.tab_id} did not close; it is still this session's`);
     rmSync(tabFile(t.pid, myTab.tab_id), { force: true }); rmSync(KEPT, { force: true });
     const back = myTab.home ? JSON.parse(appleEvent("show", t.pid, myTab.event_window, myTab.home)) : {};   // the window as it was before this session
@@ -1478,17 +1555,24 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   if (cmd === "close-tab") {   // only the active tab shows its Close button: make it active, check the window's title, close
     let idx = tabOf(s.tree_markdown, a);
     if (idx === null) { console.log(`no single tab titled "${a}"`); process.exit(1); }
-    const lines = () => s.tree_markdown.split("\n"), closeAfter = () => { const L = lines(), i = L.findIndex((l) => l.includes(`[${tabOf(s.tree_markdown, a)}] `)); return /AXButton "Close"/.test(L[i + 1] ?? "") ? Number(/\[(\d+)\]/.exec(L[i + 1])[1]) : null; };
-    if (closeAfter() === null) { cua("click", { ...here, element_index: idx, snapshot_id: s.snapshot_id, action: "press" }); sleep(2); s = snapshot(t); }
-    if (!(/AXWindow "([^"]*)"/.exec(lines()[0])?.[1] ?? "").startsWith(`${a}${APP.title}`)) { console.log(`"${a}" did not become the active tab; nothing closed`); process.exit(1); }
+    const closeAfter = () => { const L = s.tree_markdown.split("\n"), i = tabOf(s.tree_markdown, a); return i === null ? null : closeOf(L[L.indexOf(lineOf(s.tree_markdown, i)) + 1]); };
+    if (closeAfter() === null) { press(idx); sleep(2); s = snapshot(t); }
+    if (titleOf(s) !== a) refuse(`"${a}" did not become the active tab; nothing closed`);
+    stayInside(s, "nothing closed");
     idx = closeAfter();
-    if (idx === null) { console.log(`no Close button on "${a}"`); process.exit(1); }
-    cua("click", { ...here, element_index: idx, snapshot_id: s.snapshot_id, action: "press" });
+    if (idx === null) refuse(`no Close button on "${a}"`);
+    const tabs = stripOf(s.tree_markdown).length;
+    press(idx);
+    let left = tabs;
+    for (let look = 0; look < 6 && left >= tabs; look++) { sleep(0.4); const w = (cua("list_windows", { pid: t.pid }).windows ?? []).find((x) => x.window_id === t.window_id); left = !w || !w.is_on_screen && tabs === 1 ? 0 : stripOf(readTree(t).tree_markdown).length; }
+    if (left >= tabs) refuse(`"${a}" is still open: the page may be asking whether to leave it`);
     console.log(`closed "${a}"`); process.exit(0);
   }
   if (cmd === "key-to-env") {
     const value = onlyMatch(s.elements ? elementsOf(s).flatMap((e) => [e.value].filter((x) => typeof x === "string")) : pageLines(s.tree_markdown), b);
     if (!value) { console.log(`not exactly one text on the page matches ${b}`); process.exit(1); }
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(a ?? "") || ENV_NAMES.test(a)) refuse(`refused: "${a ?? ""}" is not a name for a key (letters, digits and _; the tool's own settings are not written from a page)`);
+    if (/['\u0000-\u001f\u007f\u2028\u2029]/.test(value)) refuse("refused: the text holds a single quote or a line break, which a .env file cannot hold safely: copy this one yourself");
     if (!ignoredByGit(envFile)) refuse(`refused: git does not ignore ${path.basename(envFile)} here, so the key could be committed. Add it to .gitignore (and \`git rm --cached\` it if it is tracked), then run this again`);
     writePrivate(envFile, withEnv(existsSync(envFile) ? readFileSync(envFile, "utf8") : "", a, value));
     console.log(`${a} written to .env (${value.length} characters, not printed)`); process.exit(0);

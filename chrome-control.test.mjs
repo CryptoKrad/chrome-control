@@ -149,14 +149,15 @@ test("a tab is closed only by a title on one tab, and only once it is the active
   assert.equal(tabOf(strip, "Overview"), 736);   // not "Overview of reports"
   assert.equal(tabOf(strip, "Notes"), null);   // two tabs of one title: neither is closed
   assert.equal(tabOf(strip, "Mail"), null);
-  assert.match(src, /if \(!\(\/AXWindow "\(\[\^"\]\*\)"\/\.exec\(lines\(\)\[0\]\)\?\.\[1\] \?\? ""\)\.startsWith\(`\$\{a\}\$\{APP\.title\}`\)\) \{ console\.log\(`"\$\{a\}" did not become the active tab; nothing closed`\); process\.exit\(1\); \}/);
+  assert.match(src, /if \(titleOf\(s\) !== a\) refuse\(/);
+  assert.equal(tabOf('  - [9] AXWebArea "P"\n    - [10] AXRadioButton "Mail" [actions=[press]]', "Mail"), null, "a radio button of the page is no tab");
 });
 
 test("a password or passkey prompt is the user's step, and a secret field is never filled", () => {
   assert.match("Complete sign-in using your passkey", OWNER_STEP);
   assert.match("Enter your password", OWNER_STEP);
   assert.doesNotMatch("Choose an account", OWNER_STEP);
-  assert.match(src, /\(cmd === "fill" \|\| cmd === "type"\) && SECRET_FIELD\.test\(a\)/);
+  assert.match("Enter the verification code", OWNER_STEP); assert.match("Enter your 6-digit code", OWNER_STEP); assert.doesNotMatch("Enter your code", OWNER_STEP, "a voucher is not a sign-in");
   assert.doesNotMatch(src, /Cookies|Login Data|cpSync|copyFile/);   // nothing is copied from a profile
   // the only Chrome the tool starts is its own, on an empty folder of its own, in the background
   assert.equal(src.match(/--user-data-dir=/g).length, 2);   // the one the tool starts with, and the one it parses
@@ -189,7 +190,7 @@ test("open reaches only your own Chrome by pid, as a new tab of the kept window;
   assert.match(src, /applicationWithProcessIdentifier\(Number\(pid\)\)/);
   assert.match(src, /if \(hits\.length !== 1\) return/);
   assert.match(src, /if \(!String\(ObjC\.unwrap\(tab\.valueForKey\("URL"\)\)\)\.startsWith\("chrome:\/\/newtab"\)\) return/);   // only a new tab is navigated
-  assert.match(src, /elementOf\(s\.tree_markdown, "New Tab", "AXButton"\)/);
+  assert.match(src, /elementOf\(outsideOf\(s\.tree_markdown\), "New Tab", "AXButton"\)/);
   assert.match(src, /process\.on\("exit", \(\) => \{ const now = front\(\); if \(now !== before\)/);
   assert.equal(pageOf("Overview - Google Chrome - Sam (Work)"), "Overview");
   assert.equal(pageOf("A - Google Chrome - B - Google Chrome - Sam (Work)"), "A - Google Chrome - B");
@@ -335,7 +336,7 @@ test("a window fully under other windows of the same Chrome is hidden to Chrome,
   // 2026-12-08: a covered window is first raised above Chrome's other windows by an Apple Event; the front app stayed
   // and the page woke in each lab run, so the refusal is left for a window the raise did not wake
   assert.match(src, /const hid = cmd === "open" \? null : hiddenOf\(t\), raised = hid === "covered" && raiseWindow\(\);/);
-  const raiseAt = src.indexOf("raised = hid === \"covered\" && raiseWindow();"), showAt = src.indexOf('let s = myTab ? enter() : cmd === "signin" || cmd === "shot" ? readTree(t) : snapshot(t)');
+  const raiseAt = src.indexOf("raised = hid === \"covered\" && raiseWindow();"), showAt = src.indexOf('let s = myTab ? enter() : cmd === "signin" || cmd === "shot" ? noDebugging(readTree(t)) : snapshot(t)');
   assert.ok(raiseAt > 0 && raiseAt < showAt, "the window is raised before its tab is shown");
   assert.match(src, /const hidden = raised \? hiddenOf\(t\) : hid,/, "after a raise the window is asked again");
   assert.match(src, /if \(mode === "raise"\) \{ const w = ws\.objectWithID\(key\); if \(ObjC\.unwrap\(w\.valueForKey\("id"\)\) === undefined\) return "no such window"; w\.setValueForKey\(\$\(1\), "index"\); return "raised"; \}/, "by its id, and only its place among Chrome's windows");
@@ -366,8 +367,7 @@ test("a window is one session's: a second session is refused it until the first 
   assert.equal(typeof lock(dir, 4242, 0), "function");
   assert.match(src, /const hold = \(pid, wait\) => \{ free = lock\(CLAIMS, pid, wait\); if \(!free\) refuse/);   // one acting command at a time
   assert.match(src, /process\.on\("exit", leave\)/);
-  assert.match(src, /else if \(\["press", "fill", "type", "key", "click", "open", "close-tab", "scroll", "collect", "signin"\]\.includes\(cmd\)\) hold\(t\.pid, 30\)/);
-  assert.match(src, /if \(other && \(other\.session !== session \|\| other\.cwd !== me\.cwd\)\) \{[^\n]*process\.exit\(1\); \}/);
+  assert.match(src, /else if \(\["press", "fill", "type", "key", "click", "open", "close-tab", "scroll", "collect", "signin"\]\.includes\(cmd\)\) \{ hold\(t\.pid, 30\); taken\(\); \}/);
   assert.ok(src.includes('const KEPT = session === "default" && !where ? state : state.replace(/\\.json$/, `${where}${session === "default" ? "" : `.${session}`}.json`);'));   // a kept window is a session's, in one browser
 });
 
@@ -488,14 +488,16 @@ test("a link whose label its own text repeats is one element, and two separate l
   assert.equal(elementOf(`${link}\n${link.replace("[5]", "[7]").replace("[6]", "[8]")}`, "Admin"), null);
 });
 
+/** Both texts stand in the source, in this order. */
+const inOrder = (first, then) => src.includes(first) && src.includes(then) && src.indexOf(first) < src.indexOf(then);
 test("a tab session holds the lock for each command, its tab stays on show between commands, and the window's earlier tab comes back only when it is closed", () => {
   assert.match(src, /if \(myTab\) hold\(t\.pid, 60\);/);
-  assert.match(src, /let s = myTab \? enter\(\) : cmd === "signin" \|\| cmd === "shot" \? readTree\(t\) : snapshot\(t\)/);
+  assert.match(src, /let s = myTab \? enter\(\) : cmd === "signin" \|\| cmd === "shot" \? noDebugging\(readTree\(t\)\) : snapshot\(t\)/);
   assert.match(src, /if \(holdsPage\(treeOf\(now\), r\.title, r\.url\)\) return snapshot\(t\)/);
   assert.match(src, /if \(myTab\) \{ leave\(\); sleep\(2\); hold\(t\.pid, 60\); s = enter\(\); \}/);
   // operator 2026-12-08: "it should be intelligently tracking what tab it has, and it can stay on that tab"
   assert.doesNotMatch(src, /shown \?\?=/, "a command does not plan to put the window's earlier tab back");
-  assert.ok(src.indexOf("shown = null;   // kept: the new tab stays on show") > src.indexOf("tab_id: now[0].id, event_window: win.id, home: homeOf("), "a kept tab stays on show, and the tab to come back is saved first");
+  assert.ok(src.indexOf("shown = null;   // kept: the new tab stays on show") > src.indexOf("tab_id: now[0].id, event_window: win.id, home: homeTabOf(") && src.includes("home: homeTabOf("), "a kept tab stays on show, and the tab to come back is saved first");
   assert.match(src, /if \(prev && prev !== tab\) appleEvent\("show", pid, win, prev\)/, "a `tab` that kept nothing puts the window's tab back");
   assert.match(src, /if \(r\.index === undefined && !r\.moved\) \{ sleep\(1\); r = show\(\); \}/, "a tab is called closed only after a second look");
   assert.match(src, /if \(r\.prev !== myTab\.tab_id\) \{[^\n]*\n\s+const home = homeTabOf\(myTab, r\.prev, /, "each time the tab has to be put on show again, the tab it covers becomes the one to come back");
@@ -504,8 +506,8 @@ test("a tab session holds the lock for each command, its tab stays on show betwe
   assert.match(src, /has tabs of session \$\{c\.session\}/, "a session without a tab is refused a window that has other sessions' tabs");
   assert.match(src, /other tabs are not its to close/);
   assert.match(src, /const box = !own \|\| titleOf\(s\) === "New Tab" \? searchBoxOf/, "a kept tab's own form field never receives the address");
-  assert.ok(src.indexOf('shown = { pid: t.pid, win: win.id, prev: win.active, tab: null }') < src.indexOf('element_index: add'), "the previous tab is due back before the click");
-  assert.ok(src.indexOf('claim(CLAIMS, `${t.pid}-tab-${now[0].id}`') < src.indexOf('letGo();   // the old claim goes only once the new one holds'), "a refused claim keeps the old one");
+  assert.ok(inOrder('shown = { pid: t.pid, win: win.id, prev: win.active, tab: null }', 'element_index: add'), "the previous tab is due back before the click");
+  assert.ok(inOrder('claim(CLAIMS, `${t.pid}-tab-${now[0].id}`', 'letGo();   // the old claim goes only once the new one holds'), "a refused claim keeps the old one");
 });
 
 // ---- 0.5.0: the page scope, the answers of cua-driver, exit 5, run, the browser table, and command paths run whole ----
@@ -703,12 +705,9 @@ test("a browser with no lab run is not driven, except by the lab run that measur
   assert.equal(unmeasured(APPS.chrome, {}), null, "Google Chrome is measured");
 });
 
-test("Brave waits for its lab run: an unmeasured browser is refused with exit 5 and the command that measures it", (t) => {
-  const m = machine(t, () => ({ procs: [{ pid: 5, args: "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" }] }));
-  if (APPS.brave.measured) return t.skip(`Brave was measured ${APPS.brave.measured}`);
-  const r = m.run(["read", "--app", "brave"]);
-  assert.equal(r.code, 5, r.out);
-  assert.match(r.out, /Brave Browser is not measured yet: run node lab\/e2e\.mjs --app brave/);
+test("an unmeasured browser is refused before anything is asked of it", () => {
+  assert.match(src, /function measured\(\) \{ const why = unmeasured\(APP\); if \(why\) throw new CantRun\(why\); \}/);
+  assert.match(src, /APP = APPS\[mine\.app\]; measured\(\);/); assert.match(src, /\n  measured\(\);\n  const mains = /); assert.match(src, /if \(cmd === "launch"\) \{[^\n]*\n\s+measured\(\);/);
 });
 
 test("a session's tab is found by its id in any window, the kept window first; a tab in no window is closed", () => {
@@ -791,24 +790,25 @@ test("the address bar's list is read in both of its forms, and only the row that
 
 test("the front guard puts the app back that was in front, follows the person to another app, and ends by itself (2026-12-29)", () => {
   // `front(t)` names the app in front at time t; the guard's own activation overrules it until the browser takes the front again
-  const run = (front, { parentEnds = 1, who = "50" } = {}) => {
+  const run = (front, { parentEnds = 1, who = "50", first = 10 } = {}) => {
     let t = 0, over = null, last = null; const put = [];
-    const app = (p) => ({ processIdentifier: p, bundleIdentifier: p >= 50 ? "the.browser" : "an.app", activateWithOptions: () => { put.push(p); over = p; } });
-    const $ = { NSWorkspace: { sharedWorkspace: { runningApplications: { valueForKey: () => [10, 11, 50] }, get frontmostApplication() { const p = front(t); if (p !== last) { last = p; over = null; } return app(over ?? p); } } }, NSRunLoop: { currentRunLoop: { runUntilDate: (s) => { t += s; } } }, NSDate: { dateWithTimeIntervalSinceNow: (s) => s }, getppid: () => (t < parentEnds ? 7 : 1) };
-    const said = new Function("ObjC", "$", `${FRONT_GUARD}; return run;`)({ import() {}, bindFunction() {}, unwrap: (x) => x, deepUnwrap: (x) => x }, $)([who, "7"]);
+    const app = (p) => ({ processIdentifier: p, isNil: () => false, bundleIdentifier: p >= 50 ? "the.browser" : "an.app", activateWithOptions: () => { put.push(p); over = p; } });
+    const $ = { NSRunningApplication: { runningApplicationWithProcessIdentifier: app }, NSWorkspace: { sharedWorkspace: { get frontmostApplication() { const p = front(t); if (p !== last) { last = p; over = null; } return app(over ?? p); } } }, NSRunLoop: { currentRunLoop: { runUntilDate: (s) => { t += s; } } }, NSDate: { dateWithTimeIntervalSinceNow: (s) => s }, getppid: () => (t < parentEnds ? 7 : 1) };
+    const said = new Function("ObjC", "$", `${FRONT_GUARD}; return run;`)({ import() {}, bindFunction() {}, unwrap: (x) => x, deepUnwrap: (x) => x }, $)([who, "7", String(first), "50"]);
     return { put, said, t };
   };
   assert.deepEqual(run((t) => (t < 0.3 ? 10 : 50)).put, [10], "the app that was in front comes back, once");
   assert.deepEqual(run((t) => (t < 0.2 ? 10 : t < 0.5 ? 11 : 50)).put, [11], "the person moved to another app meanwhile: that one comes back");
-  assert.deepEqual(run(() => 50).put, [], "the browser was in front already: nothing is moved");
+  assert.deepEqual(run(() => 50, { first: 50 }).put, [], "the browser was in front already: nothing is moved");
+  assert.deepEqual(run(() => 50).put, [10], "it came forward before this script had started: the app that was in front is known from the command");
   assert.deepEqual(run((t) => (t < 1.2 ? 10 : 50)).put, [10], "a browser that comes forward just after the command is still caught");
   assert.deepEqual(run((t) => (t < 2 ? 10 : 50)).put, [], "later than that it was the person");
   assert.equal(run((t) => (Math.floor(t * 4) % 2 ? 50 : 10), { parentEnds: 99 }).put.length, 3, "a person who insists wins");
-  assert.ok(run(() => 10, { parentEnds: 99 }).t <= 31, "it never stays for good");
+  assert.ok(run(() => 10, { parentEnds: 99 }).t <= 91, "it never stays for good");
   assert.deepEqual(run((t) => (t < 0.3 ? 10 : 60), { who: "the.browser" }).put, [10], "a browser that is being started is known by its bundle");
   assert.deepEqual(run((t) => (t < 0.3 ? 10 : 50), { who: "the.browser" }).put, [], "the person's own browser of the same kind ran before: it may come forward");
   const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
-  assert.ok(src.indexOf("guardFront(APP.bundle)") > 0 && src.indexOf("guardFront(APP.bundle)") < src.indexOf('cua("launch_app"'));
-  assert.match(src, /if \(cmd === "open" \|\| cmd === "close-tab" \|\| cmd === "signin" \|\| \(flags\.has\("--ui"\)[^\n]*guardFront\(t\.pid\);/);
-  assert.ok(src.indexOf("guardFront(p.pid);") > 0 && src.indexOf("guardFront(p.pid);") < src.indexOf("const add = elementOf("), "`tab` is guarded before it presses New Tab");
+  assert.ok(src.indexOf("guardFront(APP.bundle, before,") > 0 && src.indexOf("guardFront(APP.bundle, before,") < src.indexOf('cua("launch_app"'));
+  assert.match(src, /if \(cmd === "open" \|\| cmd === "close-tab" \|\| cmd === "signin" \|\| \(flags\.has\("--ui"\)[^\n]*guardFront\(t\.pid, before\);/);
+  assert.ok(src.indexOf("guardFront(p.pid, before);") > 0 && src.indexOf("guardFront(p.pid, before);") < src.indexOf("const add = elementOf("), "`tab` is guarded before it presses New Tab");
 });

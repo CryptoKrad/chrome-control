@@ -16,6 +16,7 @@ export function machine(t, make) {
   sh("cua-driver", `[ "$1" = "--version" ] && { cat "${dir}/version" 2>/dev/null || echo "cua-driver 0.24.0"; exit 0; }
 [ "$1" = "call" ] || exit 0
 printf '%s\\t%s\\t%s\\n' "$2" "$3" "$(env | cut -d= -f1 | tr '\\n' ',')" >> "${dir}/calls.log"
+[ -f "${ans}/$2.slow" ] && sleep "$(cat "${ans}/$2.slow")"
 n=$(cat "${ans}/$2.n" 2>/dev/null || echo 0); echo $((n + 1)) > "${ans}/$2.n"
 if [ -f "${ans}/$2.$n.of" ]; then cat "${ans}/$2.$n.of"; elif [ -f "${ans}/$2" ]; then cat "${ans}/$2"; else echo '{}'; fi
 if [ -f "${ans}/$2.exit" ]; then exit "$(cat "${ans}/$2.exit")"; fi
@@ -27,6 +28,7 @@ exit 0`);
   const set = (sc) => {
     if (sc.procs) writeFileSync(path.join(dir, "procs"), sc.procs.map((p) => `${p.pid} ${p.args}`).join("\n") + "\n");
     for (const [tool, a] of Object.entries(sc.answers ?? {})) writeFileSync(path.join(ans, tool), typeof a === "string" ? `${a}\n` : JSON.stringify(a));
+    for (const [tool, seconds] of Object.entries(sc.slow ?? {})) writeFileSync(path.join(ans, `${tool}.slow`), String(seconds));   // a driver that takes its time
     // seq: the first answers of a tool, one a call; after them its plain answer
     for (const [tool, list] of Object.entries(sc.seq ?? {})) { rmSync(path.join(ans, `${tool}.n`), { force: true }); list.forEach((a, i) => writeFileSync(path.join(ans, `${tool}.${i}.of`), JSON.stringify(a))); }
     if (sc.env) writeFileSync(path.join(cwd, ".env"), sc.env);

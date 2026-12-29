@@ -263,7 +263,8 @@ About 1 second of each action is cua-driver's own wait. [The method and the slow
 - **It never opens a window in your own Chrome.** Every way measured brought Chrome to the front. Open the window yourself, once, or use `launch`.
 - **No page internals.** It has no access to the DOM, JavaScript, the console or the network, and it cannot attach a file or name a download folder.
 - **SSO sign-in was tried only on the lab's stand-in provider**, not yet on Google's or Microsoft's own pages.
-- **Not measured:** a minimized window, a window on another Space, and a second display. The tool warns about the first two.
+- **A window on a desktop that is not on show cannot be read**, for example while another app is in full screen. macOS gives no content for it. The tool stops with exit 3 and says so.
+- **Not measured:** a minimized window and a second display. The tool warns about the first.
 
 ## Test
 ```sh

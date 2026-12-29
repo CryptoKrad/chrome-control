@@ -12,11 +12,13 @@ while IFS='|' read -r mod label consts rule expect; do
   [ "$got" = "$expect" ] && s=ok || { s=MISMATCH; fail=1; }
   printf '%-8s %-10s %-16s %-20s expect=%-8s got=%s\n' "$s" "$mod" "$label" "$rule" "$expect" "$got"
 done <<'ROWS'
-Lock|one-command|Procs = {"a"};None = "none";Dead = "z";New = FALSE;CanCrash = FALSE|OneHolder|holds
-Lock|old|Procs = {"a","b"};None = "none";Dead = "z";New = FALSE;CanCrash = FALSE|OneHolder|violated
-Lock|new|Procs = {"a","b","c"};None = "none";Dead = "z";New = TRUE;CanCrash = FALSE|OneHolder|holds
-Lock|new-crash|Procs = {"a","b","c"};None = "none";Dead = "z";New = TRUE;CanCrash = TRUE|OneHolder|holds
-Lock|new-crash|Procs = {"a","b","c"};None = "none";Dead = "z";New = TRUE;CanCrash = TRUE|Named|holds
-Lock|new|Procs = {"a","b"};None = "none";Dead = "z";New = TRUE;CanCrash = FALSE|NobodyHolds|violated
+Lock|one-command|Procs = {"a"};None = "none";Dead = "z";New = FALSE;CanCrash = FALSE;Asks = FALSE|OneHolder|holds
+Lock|old|Procs = {"a","b"};None = "none";Dead = "z";New = FALSE;CanCrash = FALSE;Asks = FALSE|OneHolder|violated
+Lock|new|Procs = {"a","b","c"};None = "none";Dead = "z";New = TRUE;CanCrash = FALSE;Asks = FALSE|OneHolder|holds
+Lock|new-crash|Procs = {"a","b","c"};None = "none";Dead = "z";New = TRUE;CanCrash = TRUE;Asks = FALSE|OneHolder|holds
+Lock|new-crash|Procs = {"a","b","c"};None = "none";Dead = "z";New = TRUE;CanCrash = TRUE;Asks = FALSE|Named|holds
+Lock|new-crash|Procs = {"a","b","c"};None = "none";Dead = "z";New = TRUE;CanCrash = TRUE;Asks = FALSE|GivenBack|holds
+Lock|asks-file|Procs = {"a","b"};None = "none";Dead = "z";New = TRUE;CanCrash = FALSE;Asks = TRUE|GivenBack|violated
+Lock|new|Procs = {"a","b"};None = "none";Dead = "z";New = TRUE;CanCrash = FALSE;Asks = FALSE|NobodyHolds|violated
 ROWS
 exit $fail
