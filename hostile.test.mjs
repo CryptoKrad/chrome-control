@@ -177,4 +177,6 @@ test("nothing is sent before the front guard watches, one process at a time", (t
   m.run(["press", "Reload", "button", "--ui", ...B]);
   const order = m.calls().map((c) => c.tool).filter((x) => x === "watching" || x === "click"); assert.deepEqual(order.slice(0, 2), ["watching", "click"]);
   assert.deepEqual(readdirSync(path.join(m.home, "run")).filter((f) => f.endsWith("-guard")), [], "its file is taken away");
+  const before = m.calls().length; m.run(["launch", "other"]);
+  assert.deepEqual(m.calls().slice(before).map((c) => c.tool).filter((x) => x === "watching" || x === "launch_app"), ["watching", "launch_app"], "a launch waits too");
 });
