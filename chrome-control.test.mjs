@@ -626,6 +626,9 @@ test("the browser table is the only place that names a browser, and a process is
   assert.equal(mainOf(APPS.chrome, "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer) --type=renderer"), false);
   assert.equal(mainOf(APPS.chrome, "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"), false);
   assert.equal(mainOf(APPS.brave, "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser --user-data-dir=/x"), true);
+  assert.equal(mainOf(APPS.chrome, `/Users/someone${CHROME}`), true, "an app folder of one user");
+  for (const other of [`/usr/bin/python3 /opt/bin/yt-dlp --exec ${CHROME}`, `node run.mjs --chrome=${CHROME} --headless`, `/bin/zsh -c ls "${CHROME}"`]) assert.equal(mainOf(APPS.chrome, other), false, "a command that only names the path: " + other);
+  assert.deepEqual(browserList([{ pid: 1, args: CHROME }, { pid: 2, args: `/usr/bin/python3 /opt/bin/yt-dlp --exec ${CHROME}` }], "/h/browsers").find((b) => b.app === "chrome").owner, [1], "the owner has one Chrome");
 });
 
 test("a browser of the tool's own is reached only by its exact data folder, and the list tells yours, the tool's own and others", () => {

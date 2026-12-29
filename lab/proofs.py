@@ -97,7 +97,8 @@ MUTATIONS = [
     ("run: an unknown verb is run", "const arity = Object.hasOwn(STEP_VERBS, verb) ? STEP_VERBS[verb] : null;", "const arity = STEP_VERBS[verb] ?? [0, 9];"),
     ("run --check acts", 'if (flags.has("--check")) {', "if (false) {"),
     # the browser table and the tool's own browsers (CC-11, CC-16)
-    ("mainOf: an app whose name begins the same is the browser", "/${p}\\\\.app/Contents/MacOS/", "/Contents/MacOS/"),
+    ("mainOf: an app whose name begins the same is the browser", "/Applications/${p}\\\\.app/Contents/MacOS/", "/.*/Contents/MacOS/"),
+    ("mainOf: a command that names the browser's path is the browser", "`^(?:/Users/[^/]+)?/Applications/${p}", "`/Applications/${p}"),
     ("find and wait print a long hit cut before the match", "if (at < 0 || at + needle.length <= width - 1) return", "if (true) return"),
     ("ownBrowserOf: a folder that begins the same is the browser", "mainOf(row, p.args) && userDataDirOf(p.args) === dir)", "mainOf(row, p.args) && (userDataDirOf(p.args) ?? \"\").startsWith(dir))"),
     ("unmeasured: a browser with no lab run is driven", "!row.measured && !env.CHROME_CONTROL_UNMEASURED ?", "false ?"),

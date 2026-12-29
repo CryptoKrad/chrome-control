@@ -179,8 +179,9 @@ export const userDataDirOf = (args = "") => /--user-data-dir=(.+?)(?= --|$)/.exe
 
 /** Whether a process is a browser's main process: the program of the app itself ("Google Chrome.app/Contents/MacOS/
  *  Google Chrome"), not a helper inside it ("Google Chrome Helper (Renderer)" also carries the data folder) and not
- *  another app whose name begins the same ("Google Chrome Canary"). */
-export const mainOf = (row, args = "") => { const p = row.process.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return new RegExp(`/${p}\\.app/Contents/MacOS/${p}`).test(args); };
+ *  another app whose name begins the same ("Google Chrome Canary"). The program is what the row starts with, in a
+ *  folder of apps: a command that only names that path in an argument (a downloader told where Chrome is) is not one. */
+export const mainOf = (row, args = "") => { const p = row.process.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return new RegExp(`^(?:/Users/[^/]+)?/Applications/${p}\\.app/Contents/MacOS/${p}(?= |$)`).test(args); };
 
 /** The one main process of any browser in the table that runs on exactly this data folder, as { pid, app }; null when
  *  none or several. `quit` and `--browser` reach a browser of the tool's own only this way. */
