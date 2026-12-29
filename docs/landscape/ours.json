@@ -1,0 +1,240 @@
+{
+ "see.text": {
+  "status": "have",
+  "note": "`read`: one short line for each element.",
+  "proof": "read prints short lines"
+ },
+ "see.find": {
+  "status": "have",
+  "note": "`find`, over whole lines.",
+  "proof": "find searches whole lines: a word past character 300"
+ },
+ "see.diff": {
+  "status": "have",
+  "note": "Each action prints only what it changed.",
+  "proof": "press prints what changed"
+ },
+ "see.structured": {
+  "status": "have",
+  "note": "`read --json`.",
+  "proof": "read --json prints the elements whole"
+ },
+ "see.screenshot": {
+  "status": "part",
+  "note": "`shot` takes the window. One element alone is not possible.",
+  "proof": "shot writes a picture"
+ },
+ "see.article": {
+  "status": "build",
+  "note": "`collect --out` saves the text of a page. A reader mode that leaves out menus is missing."
+ },
+ "see.collect": {
+  "status": "have",
+  "note": "`collect`: each line once, until the page does not move any more.",
+  "proof": "collect goes to the end of the feed"
+ },
+ "see.console": {
+  "status": "build",
+  "note": "Needs the DevTools engine, which is not built. It would be off unless asked for."
+ },
+ "see.network": {
+  "status": "build",
+  "note": "Needs the DevTools engine, which is not built. It would be off unless asked for."
+ },
+ "see.record": {
+  "status": "declined",
+  "note": "A recording of a signed-in browser holds private pages. `run --receipt` keeps the steps as text."
+ },
+ "act.press": {
+  "status": "have",
+  "note": "`press` by exact label, one match or nothing.",
+  "proof": "press prints what changed"
+ },
+ "act.fill": {
+  "status": "have",
+  "note": "`fill` sets a value; `type` and `key` send real key events.",
+  "proof": "type sends real keys"
+ },
+ "act.select": {
+  "status": "part",
+  "note": "A checkbox or a radio button is pressed by its label. Native lists were worked by hand only (docs/recipes.md)."
+ },
+ "act.pointer": {
+  "status": "part",
+  "note": "`click x y`. No hover, drag or double click."
+ },
+ "act.scroll": {
+  "status": "part",
+  "note": "`scroll` turns the wheel over the page. Not over one inner area.",
+  "proof": "scroll brings new lines"
+ },
+ "act.upload": {
+  "status": "build",
+  "note": "The file dialog belongs to another process. It needs its own measurement, and a refusal of files that look like credentials."
+ },
+ "act.download": {
+  "status": "build",
+  "note": "Pressing a download link works. Naming the folder and waiting for the file do not exist."
+ },
+ "act.dialog": {
+  "status": "part",
+  "note": "A dialog's text is read and its buttons are pressed by label. `alert` and `confirm` were not measured."
+ },
+ "act.script": {
+  "status": "declined",
+  "note": "Script in a signed-in page can do anything that the account can. If the DevTools engine comes, this needs an approval of its own."
+ },
+ "nav.open": {
+  "status": "have",
+  "note": "`open`, only for whole http and https addresses. Back and reload: `press \"Reload\" button --ui`.",
+  "proof": "open in the background"
+ },
+ "nav.tabs": {
+  "status": "have",
+  "note": "`tab`, `close-tab`.",
+  "proof": "session t keeps a tab of its own and loads the page there"
+ },
+ "nav.frames": {
+  "status": "part",
+  "note": "Accessibility gives frames as part of the page. It was not measured in the lab."
+ },
+ "nav.wait": {
+  "status": "part",
+  "note": "`wait` for a text, with a limit. Not for an address or a quiet network.",
+  "proof": "wait times out with exit 4"
+ },
+ "run.batch": {
+  "status": "have",
+  "note": "`run <steps.json>`.",
+  "proof": "run runs the lab steps file in order"
+ },
+ "run.replay": {
+  "status": "have",
+  "note": "The same file, with declared variables.",
+  "proof": "run runs the lab steps file in order"
+ },
+ "run.heal": {
+  "status": "part",
+  "note": "A run stops at the step that failed, names it, and goes on with `--from`. The agent corrects the file; the tool never guesses."
+ },
+ "run.schedule": {
+  "status": "declined",
+  "note": "macOS (`launchd`) and Claude Code have schedules. A second one would be one more place to look."
+ },
+ "ses.parallel": {
+  "status": "have",
+  "note": "One window, one tab or one browser for each session, and one lock for each browser.",
+  "proof": "a lock whose holder died is taken by one process at a time"
+ },
+ "ses.isolated": {
+  "status": "have",
+  "note": "`launch <name>`: a browser on its own profile.",
+  "proof": "launch stays behind the front app"
+ },
+ "ses.background": {
+  "status": "have",
+  "note": "The app in front is put back within about a tenth of a second when a browser takes the front.",
+  "proof": "the front guard puts the app back that was in front, follows the person to another app, and ends by itself (2026-12-29)"
+ },
+ "ses.persist": {
+  "status": "part",
+  "note": "The profile of a launched browser stays on disk. The lab deletes its own, so this is not in a test."
+ },
+ "auth.existing": {
+  "status": "part",
+  "note": "Your own window, by profile. It is in daily use, but the lab never touches your browser, so no test covers it end to end."
+ },
+ "auth.sso": {
+  "status": "have",
+  "note": "`signin`, after your `approve`. It was tried on the lab's stand-in provider, not yet on Google or Microsoft.",
+  "proof": "signin picks the one exact account"
+ },
+ "auth.handoff": {
+  "status": "have",
+  "note": "Exit 2 at a password, a passkey, a code or a permission.",
+  "proof": "signin stops at a password"
+ },
+ "auth.vault": {
+  "status": "declined",
+  "note": "The tool never types a secret. You sign in; the browser keeps it."
+ },
+ "safe.approve": {
+  "status": "part",
+  "note": "For each SSO sign-in: site, provider, account, with an end date. Not for other actions.",
+  "proof": "an approval is one exact sign-in, for a time, typed by a person"
+ },
+ "safe.domains": {
+  "status": "have",
+  "note": "`CHROME_CONTROL_PLACES` limits the tool to the hosts you name.",
+  "proof": "with a list of places, no other host is read, opened or acted in"
+ },
+ "safe.actions": {
+  "status": "build",
+  "note": "Labels such as Pay, Delete and Post would ask first."
+ },
+ "safe.secrets": {
+  "status": "have",
+  "note": "Every printed line goes through one mask; `key-to-env` moves a key without showing it.",
+  "proof": "no read prints it"
+ },
+ "safe.injection": {
+  "status": "part",
+  "note": "Codes that a terminal obeys and letters that nobody sees are removed. The text itself still reaches the agent, which must treat it as data.",
+  "proof": "text that a terminal would obey, or that no person can see, is not printed"
+ },
+ "safe.pace": {
+  "status": "have",
+  "note": "A steady gap between actions on a listed site, shared by all sessions.",
+  "proof": "a listed site is warned about once a session, its actions keep a pace that all sessions share, and nothing is refused"
+ },
+ "safe.audit": {
+  "status": "part",
+  "note": "`run --receipt` records a run. Single commands leave no record."
+ },
+ "perf.daemon": {
+  "status": "have",
+  "note": "cua-driver stays on, on a socket of the tool's own.",
+  "proof": "stop ends the tool's own driver"
+ },
+ "perf.budget": {
+  "status": "have",
+  "note": "60 lines a read, 25 lines a change, 160 characters a line; `collect --out` prints a size only.",
+  "proof": "an action prints what it changed, not the page again"
+ },
+ "perf.settle": {
+  "status": "have",
+  "note": "It goes on when two reads agree and the page is not loading.",
+  "proof": "a press waits for an answer that comes late with no sign"
+ },
+ "int.cli": {
+  "status": "have",
+  "note": "One command, exit codes 0 to 6.",
+  "proof": "read prints short lines"
+ },
+ "int.mcp": {
+  "status": "build",
+  "note": "Any agent with a shell can use the command. An MCP server would serve those without one, at the cost of its tool list in every context."
+ },
+ "int.skill": {
+  "status": "have",
+  "note": "`skills/chrome-control/SKILL.md`.",
+  "proof": "the skill names only commands that exist, and stays short"
+ },
+ "plat.chromium": {
+  "status": "part",
+  "note": "Google Chrome and Brave. Others need a lab run each.",
+  "proof": "launch stays behind the front app"
+ },
+ "plat.firefox": {
+  "status": "declined",
+  "note": "Firefox has another accessibility tree and no Apple Events for tabs."
+ },
+ "plat.safari": {
+  "status": "declined",
+  "note": "Safari cannot start on a separate profile, so it cannot be measured without touching yours."
+ },
+ "plat.os": {
+  "status": "declined",
+  "note": "macOS only: Accessibility and Apple Events are what lets it work behind your app."
+ }
+}

@@ -1,0 +1,11 @@
+<!doctype html><title>lab shop</title><h1>Lab shop</h1><p id="who"></p><div id="in"></div>
+<script>
+// the site of the sign-in test. It is opened at localhost, and its provider (provider.html) at 127.0.0.1, so the two have different hosts
+const q = new URLSearchParams(location.search), who = q.get("as"), port = location.port, box = document.getElementById("in");
+if (who) document.getElementById("who").textContent = "Signed in as " + who;
+else for (const [label, popup] of [["Sign up with Lab ID", false], [q.get("popup") ? "Sign in with Lab ID" : "Continue with Lab ID", Boolean(q.get("popup"))]]) {
+  const b = document.createElement("button"); b.textContent = label; box.append(b);
+  b.onclick = () => { const u = `http://127.0.0.1:${port}/provider.html?ask=${q.get("ask") || ""}${popup ? "&popup=1" : ""}`; if (popup) open(u, "p", "width=480,height=520"); else location = u; };
+}
+if (!who) box.insertAdjacentHTML("beforeend", '<p><label>Password <input type="password"></label></p>');
+</script>

@@ -1,6 +1,19 @@
 # chrome-control
 
-Drive Google Chrome or Brave on macOS from a script or an AI agent, behind the app you have in front, for few tokens. It reads a page as short lines, presses buttons and links by their exact label, fills and types into fields, and after each action prints only what changed. A steps file makes a process of several steps one command (`run`). It works through macOS Accessibility: no browser extension, no debugging port, and it never copies your cookies.
+Eyes, ears and hands for Claude, or any other agent, in the places outside the command line that you allow. It works in a real Google Chrome or Brave on macOS, with the accounts you are signed in to, while you keep working in another app.
+
+- **It reads** a page as short lines, so a look costs few tokens. It collects a long feed without repeats.
+- **It acts** by exact label: press, fill, type, scroll, open. After each action it prints only what changed.
+- **It repeats** a process of many steps as one command (`run`).
+- **It keeps sessions apart.** Several Claude sessions work at once, each in its own window, tab or browser.
+- **It stops for you** at a password, a passkey, a code or a permission. An SSO sign-in runs only when you approved that site and that account.
+- **It hides keys.** An API key on a page is not printed.
+
+It works through macOS Accessibility, on the browser you have: no extension, no debugging port, no copied cookies, no changed browser identity.
+
+## Is it safe for my accounts?
+
+It is your real browser and your real session, with real key and wheel events, and it changes nothing about how the browser presents itself. It does not pretend to be a person: no false identity, no random pauses, no CAPTCHA solving. **No tool can promise that a site will not restrict an account.** Some sites forbid automation however it is done; X, for example, names permanent suspension. On such a site the tool prints the rule once a session, names the official API, and keeps a steady gap between its actions. The choice stays yours. What each site says is in [site-rules.md](docs/landscape/site-rules.md).
 
 It is an open alternative to [Claude in Chrome](https://code.claude.com/docs/en/chrome), Anthropic's browser extension, for browser steps that any agent or script should run as plain, repeatable commands. It is not affiliated with Anthropic, Google or Cua.
 
@@ -23,7 +36,7 @@ $ chrome-control wait "URL is on Google" 60
 | Signed in | Already, as you. | You sign in there yourself, once. Nothing is copied over. |
 | Read, press, fill | In the background. | In the background. |
 | Type and keys | Only when your Chrome has one window. | Yes. It starts with one window and keeps to it unless a page opens another. |
-| Open a page | In the background. With several windows it goes through the new tab page's search box, also in the background. Only when that box is missing does it use an Apple Event, which brings the browser forward, and it says so. | In the background. |
+| Open a page | In the background (see [the front app](#rules-it-keeps)). With several windows it goes through the new tab page's search box, also in the background. Only when that box is missing does it use an Apple Event, which brings the browser forward, and it says so. | In the background. |
 | A window under another Chrome window | Chrome pauses its page, and the tool refuses to act (exit 3) unless Chrome runs with one flag. See `doctor`. | Does not happen: one window, started with the flag. |
 | Several agents | One window each, or one tab each in a shared window (`tab <id>`). | One browser each. |
 
@@ -51,7 +64,7 @@ The Claude in Chrome column quotes Anthropic's own pages, read on 2026-11-14. Th
 - your agent isn't Claude, or you run several agents at once.
 
 **Choose Claude in Chrome when:**
-- you need the DOM, JavaScript, the console, file uploads, screenshots or recordings;
+- you need the DOM, JavaScript, the console, file uploads or recordings;
 - you're on Windows or Linux, or you use a browser other than Chrome or Brave;
 - you want Claude to work out the steps on a page nobody has scripted.
 
@@ -71,7 +84,10 @@ The Claude in Chrome column quotes Anthropic's own pages, read on 2026-11-14. Th
 5. **It checks the page is live.** Chrome pauses a page whose window sits fully under another window of the same Chrome: the tree stops and animations wait, while presses still land unseen. The tool works that out from the windows' frames and order. Once paused, the page stays paused while another app's window lies over it, even after the cover or the window moves (measured 2026-11-17). Raising the window above Chrome's other windows does wake it, and leaves the front app alone (measured 2026-12-08). So the tool first raises such a window by an Apple Event, and refuses to act only when the page stays paused. The other cures are `open`, the start flag that `doctor` names, or a browser of the tool's own (`launch`).
 
 ## Rules it keeps
-- **No app is put back in front**, and none is brought forward, with one exception: `open` in your own Chrome with several windows, when the new tab page's search box is not there (its last resort, an Apple Event). If the front app changes during a command, the tool says so and leaves it.
+- **Your app stays in front.** Chrome 159 and Brave come forward by themselves when a browser starts, or when their New Tab button is pressed. The tool watches for that during `launch`, `open`, `tab`, `close-tab` and `signin`, and puts your app back. In the lab the browser was in front for less than 0.3 s each time, and mostly for less than 0.1 s. After three times it stops, because then it is you who wants the browser. When `open` must use its last resort, an Apple Event, it says so.
+- **Only the places you name**, if you name any: `CHROME_CONTROL_PLACES="x.com ads.google.com"`. On any other host nothing is read, opened or pressed (exit 2).
+- **Only whole http and https addresses** are opened. The browser's own question about remote debugging is yours (exit 2).
+- **An action is sent once.** When its result is not clear, the tool says so and does not send it again.
 - **Passwords and passkeys are yours.** A prompt on the page or in a dialog that asks for one ends the command with exit 2: a heading, a field, a button, a dialog's text or a short text that reads "Enter your password", "Verify it's you", "Use Touch ID" and the like, in English or French. A long paragraph that names Touch ID (a help page) is not a prompt. The browser's menus and tab strip are not read for this, because they list the titles of tabs in every window.
 - **A secret field is never filled or typed into** (exit 2). A field is secret by the label you gave, by its own label (password, passcode, PIN, one-time or verification code, API key, client secret, recovery code, mot de passe, and more), by a secure role, or by a value of bullets, which is how Chrome shows a password field that holds a value. cua-driver 0.24.0 gives no subrole, so an empty password field with a plain label such as "Key" cannot be told from a text field (measured 2026-12-08). A steps file that fills a secret field is refused before its first step.
 - **A page command never touches the browser's own controls.** `press "Close" button` presses the page's one Close, not the tab's or the window's. `--ui` is the way to press a toolbar button, a tab or an extension's button.
@@ -128,6 +144,11 @@ Its profile lives in `~/.chrome-control/browsers/work`. Sign in to what the agen
 | `click <x> <y>` | Click a pixel of the window's capture, for something with no label. |
 | `open <url>` | Open the address in a new tab of the kept window, in the background. With a kept tab, load it in that tab. |
 | `close-tab ["<title>"]` | Close the one tab with that title. With a kept tab, take no title: close that tab, then show the tab the window showed before it. |
+| `scroll [down\|up] [screens]` | Scroll the page and print the lines that came. |
+| `collect [screens] [--out <file>]` | Scroll a list or a feed to its end, at most that many screens (10), and print each line once. With `--out` the lines go into a file and only the size is printed. |
+| `shot [file]` | Save a picture of the window as a PNG. It is not masked. |
+| `signin <site> --with <google\|microsoft> --account <email>` | On the site's sign-in page: press its one button for that provider, then pick exactly that account. It types nothing. Exit 2 at a password, a passkey, a code or a permission. |
+| `approve signin <site> --with … --account … [--days n]` | Allow that one sign-in for 30 days. You type it yourself in a terminal. `approvals` lists them, `revoke "<line>"` or `revoke all` takes them back. |
 | `key-to-env <NAME> '<regex>'` | Write the one text on the page that matches into `.env` as `NAME`, without printing it. |
 | `run <steps.json> [--var name=value] [--check] [--from <id>] [--receipt <file>]` | Run the steps of a file in order. See [Run steps](#run-steps). |
 | `launch <name> [url]` | Start a browser of the tool's own in the background. |
@@ -145,7 +166,7 @@ Add `--session <name>` (or `CHROME_CONTROL_SESSION`), `--browser <name>` (or `CH
 |---|---|---|
 | 0 | Done. | |
 | 1 | Refused by a rule. Nothing was done. | "no single element labelled …": `read`, then use a label you saw, a role, or a row's text. "window … is kept by session …": `windows`, then `use` another. "refused by cua-driver: …": the driver would not act; read its code. A steps file that breaks a rule of its format. |
-| 2 | Your step. | "The page asks for your password or passkey": sign in yourself, then go on (`run … --from <step>`). "… is a secret field, your step". |
+| 2 | Your step: a sign-in, an approval, or a place that is not allowed. | "The page asks for your password or passkey": sign in yourself, then go on (`run … --from <step>`). "… is a secret field, your step". |
 | 3 | The page is paused, or its tree is old. | `open` brings the window forward; `doctor` names the start flag. |
 | 4 | `wait` timed out. | The text did not come within the time you gave. |
 | 5 | The tool cannot run here. | "cannot run here: cua-driver is not installed", "… is not running: start it", "… has several profiles: set OWNER_CHROME_PROFILE", "macOS does not let this terminal control …: allow it in System Settings, Privacy & Security, Automation", "Brave Browser is not measured yet". "the tool failed: …" is a fault of the tool or the machine. Run `doctor`. |
@@ -174,7 +195,7 @@ chrome-control run lab/steps/lab.json --var site=http://127.0.0.1:8799/ --check 
 chrome-control run lab/steps/lab.json --var site=http://127.0.0.1:8799/ --receipt .local/runs/lab.json
 ```
 
-- The verbs are `open`, `wait`, `press`, `fill`, `type`, `key`, `read` and `assert`. `assert "<text>"` is a `find` that must hold: when the page does not hold the text, the run stops with exit 6. The flags `--ui`, `--json` and `--raw` may follow a step's arguments; no other flag can.
+- The verbs are `open`, `wait`, `press`, `fill`, `type`, `key`, `scroll`, `collect`, `shot`, `read` and `assert`. `assert "<text>"` is a `find` that must hold: when the page does not hold the text, the run stops with exit 6. The flags `--ui`, `--json` and `--raw` may follow a step's arguments; no other flag can.
 - `{name}` puts in a variable. Each variable is declared in `vars` with a pattern, and its value comes from `--var name=value`. A value that does not match its pattern, a variable that is not declared, and a variable named like a secret (password, token, key, secret, PIN) refuse the file before any step runs.
 - `fill` or `type` into a field labelled like a secret refuses the file with exit 2. `open` takes only an http or https address. A `wait` is at most 300 seconds.
 - At a password or passkey prompt the run stops with exit 2 and prints `run <file> --from <step>`, for when you have signed in. It never waits for you and never retries.
@@ -183,14 +204,16 @@ chrome-control run lab/steps/lab.json --var site=http://127.0.0.1:8799/ --receip
 ## Browsers
 | Browser | Status |
 |---|---|
-| Google Chrome | Driven. Its lab run passed on 2026-12-08 (`lab/e2e.mjs`), and it is in daily use since 2026-11-14. |
-| Brave | Driven. Its lab run passed on 2026-12-08 (`node lab/e2e.mjs --app brave`). Brave prints many names (toolbar buttons, tabs, the address bar, links) only as a description; the tool takes them from cua-driver's structured elements. The first press after a Brave launch did nothing, and cua-driver said so; the tool prints that, and does not press again. Your own Brave's profile names in window titles, and Apple Events to Brave, were not measured; a Brave of the tool's own, with one window, was. |
+| Google Chrome | Driven. Its lab run passed on 2026-12-29 with version 159 (`lab/e2e.mjs`), and it is in daily use since 2026-11-14. |
+| Brave | Driven. Its lab run passed on 2026-12-29 (`node lab/e2e.mjs --app brave`). Brave prints many names (toolbar buttons, tabs, the address bar, links) only as a description; the tool takes them from cua-driver's structured elements. The first press after a Brave launch did nothing, and cua-driver said so; the tool prints that, and does not press again. Your own Brave's profile names in window titles, and Apple Events to Brave, were not measured; a Brave of the tool's own, with one window, was. |
 | Edge, Arc, Chromium | Not installed on the Mac where the tool is measured, so they have no row. A row is added only with its measured values. |
 | Safari | Not driven yet. It has no `--user-data-dir`, so the tool cannot start a Safari of its own on an empty profile to measure it, and measuring in your own Safari is not allowed. Its tree and its Apple Events dictionary are also not Chrome's. |
 
 The table of browsers in `chrome-control.mjs` (`APPS`) is the only place that names a browser's process, bundle id, data folder and window-title ending; a test holds that.
 
 ## Use it from an AI agent
+**Claude Code:** copy or link `skills/chrome-control` into `~/.claude/skills/`. The skill is short and loads only when a task needs a browser.
+
 Any agent that can run a shell command can use the tool. You can paste this into `CLAUDE.md` or `AGENTS.md`:
 
 ```text
@@ -224,7 +247,8 @@ In Claude Code you can allow reads without a prompt and keep a prompt for action
 - **Extensions: buttons only.** `read --ui` lists a pinned extension's toolbar button and `press "<its label>" --ui` presses it. What opens next, a popup or a bubble, did not show in the window's tree when measured, so the tool cannot work inside it.
 - **An empty password field with a plain label** cannot be told from a text field on cua-driver 0.24.0. Labels that read like a secret, and a field that holds bullets, are refused.
 - **It never opens a window in your own Chrome.** Every way measured brought Chrome to the front. Open the window yourself, once, or use `launch`.
-- **No page internals.** It has no access to the DOM, JavaScript, the console, the network or downloads.
+- **No page internals.** It has no access to the DOM, JavaScript, the console or the network, and it cannot attach a file or name a download folder.
+- **SSO sign-in was tried only on the lab's stand-in provider**, not yet on Google's or Microsoft's own pages.
 - **Not measured:** a minimized window, a window on another Space, and a second display. The tool warns about the first two.
 
 ## Test
@@ -233,6 +257,9 @@ node --test                     # the rules and the command paths, on a fake mac
 python3 lab/proofs.py           # removes each guard in turn, on temp copies; the tests must fail every time
 node lab/e2e.mjs [--app brave]  # every command and a steps file end to end, in a throwaway background browser; writes docs/research/e2e-<date>-<app>.json
 ```
+
+## How it compares, and how to build it again
+22 tools were read for this project, each with a page and a checklist: [docs/landscape/CHECKLIST.md](docs/landscape/CHECKLIST.md) shows what this tool has, what is missing and what was left out on purpose. [docs/REBUILD.md](docs/REBUILD.md) gives the parts, the rules and the order of work.
 
 ## License
 MIT. See [LICENSE](LICENSE). "Chrome" is Google's trademark and "Claude" is Anthropic's. They are named here only to say what this tool works with and what it compares with.

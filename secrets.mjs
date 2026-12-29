@@ -1,0 +1,81 @@
+// secrets.mjs — what the tool never prints. A page can show an API key, and everything the tool prints goes into an
+// agent's context and into its logs. So one mask stands at the one place where output leaves (`guardOutput`), and the
+// finders before it still work on the whole text: `find` and `key-to-env` see the key, the reader does not.
+import { createHash } from "node:crypto";
+
+/** A field whose label reads like a secret is the owner's step. "token" alone is not one: a "Token name" field is not. */
+export const SECRET_FIELD = /password|passcode|passphrase|\bpin\b|one-time|verification code|security code|recovery code|backup code|2-step|secret|api key|api token|access token|private key|mot de passe|code de vérification|code de sécurité/i;
+
+/** Keys that are known by their own form, whatever stands beside them. A public identifier (an Analytics G- id, a
+ *  Stripe pk_ key, a site-verification value) is not one. */
+export const KEY_FORMATS = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+  /\bsk-[A-Za-z0-9_-]{16,}/g,                                   // OpenAI, Anthropic and others
+  /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g,                // Stripe
+  /\bwhsec_[A-Za-z0-9+/=]{16,}/g,                               // webhook signing
+  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})/g,
+  /\bAIza[0-9A-Za-z_-]{30,}/g,                                  // Google API key
+  /\bGOCSPX-[A-Za-z0-9_-]{16,}/g,                               // Google OAuth client secret
+  /\bya29\.[A-Za-z0-9_-]{20,}/g,                                // Google OAuth access token
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,                             // AWS
+  /\bxox[abeoprs]-[A-Za-z0-9-]{10,}/g,                          // Slack
+  /\b(?:hf|npm)_[A-Za-z0-9]{24,}/g,
+  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,              // SendGrid
+  /\bshp(?:at|ca|pa|ss)_[A-Fa-f0-9]{24,}/g,                     // Shopify
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,   // a JSON web token
+];
+/** A token carried in an address: the name stays, the value goes. */
+const IN_ADDRESS = /([?&#](?:access_token|id_token|refresh_token|token|api_?key|key|code|sig|signature|secret|client_secret|password)=)([^&#\s"'…]{8,})/gi;
+
+/** A text that can be a key with no known form: one unbroken run of 20 characters or more with a letter and a digit. */
+const TOKEN = /^(?=[^\s]*[A-Za-z])(?=[^\s]*\d)[A-Za-z0-9_.~+/=:-]{20,}$/;
+/** The same, as a part of a text: long, unbroken, with a letter and a digit. */
+const LOOSE = /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_.~+/-]{16,}$/;
+const NEAR = 3;   // how many lines a label may stand above its value
+
+/** The texts on a page that a label beside them calls a secret: the element's own label, or a short text at most NEAR
+ *  lines above. A dashboard shows a new key this way, often with no prefix that tells it. */
+export function secretsIn(tree = "") {
+  const out = new Set();
+  let since = Infinity, pem = false;
+  for (const l of tree.split("\n")) {
+    const m = /^\s*- (?:\[\d+\] )?AX\w+(.*)$/.exec(l);
+    if (!m) continue;
+    const rest = m[1].replace(/ \[(?:id|help|actions)=.*\]$/, ""), texts = [...rest.matchAll(/"([^"]*)"/g)].map((x) => x[1].trim());
+    for (const x of texts) {   // a private key that is shown line by line: every line from BEGIN to END
+      if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(x)) pem = true;
+      if (pem) for (const y of x.split(/\s+/)) if (/^[A-Za-z0-9+/=]{8,}$/.test(y)) out.add(y);
+      if (/-----END [A-Z ]*PRIVATE KEY-----/.test(x)) pem = false;
+      const parts = x.split(/[\s:="']+/), near = parts.filter((y) => !LOOSE.test(y)).join(" ").replace(/[_-]+/g, " ");   // "API key: 9f8e…" and "API_KEY=9f8e…" in one text
+      if (SECRET_FIELD.test(near)) parts.filter((y) => LOOSE.test(y)).forEach((y) => out.add(y));
+    }
+    const tokens = texts.filter((x) => TOKEN.test(x) && !/^https?:/.test(x)), labels = texts.filter((x) => !tokens.includes(x) && x.length <= 80);
+    since = labels.some((x) => SECRET_FIELD.test(x)) ? 0 : since + 1;
+    if (since <= NEAR) tokens.forEach((x) => out.add(x));
+  }
+  return out;
+}
+
+/** What stands in place of a key. The four characters are of its hash, not of the key: they tell two keys apart, so a
+ *  key that was rolled is still seen as a change. */
+const hidden = (key) => `[hidden key ${createHash("sha256").update(key).digest("hex").slice(0, 4)}, ${key.length} characters: use key-to-env]`;
+
+/** `text` with every key replaced. `known` holds the keys that a label on the page gave away. */
+export function mask(text, known = []) {
+  let t = String(text);
+  for (const k of [...known].sort((a, b) => b.length - a.length)) if (t.includes(k)) t = t.split(k).join(hidden(k));
+  for (const re of KEY_FORMATS) t = t.replace(re, hidden);
+  return t.replace(IN_ADDRESS, (all, name, value) => `${name}${hidden(value)}`);
+}
+
+/** A value and everything in it, masked: for a receipt and for `read --json`. */
+export const maskAll = (x, known = []) => (typeof x === "string" ? mask(x, known) : Array.isArray(x) ? x.map((y) => maskAll(y, known)) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, maskAll(v, known)])) : x);
+
+/** Page text without what a terminal would obey or a reader cannot see: escape sequences, control codes, codes that turn
+ *  the writing direction, and the invisible "tag" letters in which a page can hide an order to an agent. */
+export const plain = (text) => text.replace(/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?)/g, "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]|\udb40[\udc00-\udc7f]/g, "");
+
+/** Every line this process prints goes through the mask, so a new command cannot forget it. */
+export function guardOutput(known, target = console) {
+  for (const name of ["log", "error", "warn", "info"]) { const out = target[name].bind(target); target[name] = (...a) => out(...a.map((x) => (typeof x === "string" ? plain(mask(x, known)) : x))); }
+}
