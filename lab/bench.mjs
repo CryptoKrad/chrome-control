@@ -25,9 +25,9 @@ try {
   if (up.code) throw new Error(up.out);
   await cc("read"); await cc("press", "Frame view", "button");
   for (const [name, args, page] of CASES) {
-    if (page) await cc("open", at + page);
+    if (page) { const r = await cc("open", at + page); if (r.code) throw new Error(`open ${page}: exit ${r.code}: ${r.out.split("\n")[0]}`); }
     const rows = [];
-    for (let i = 0; i < runs; i++) { const r = await cc(...args(i)); rows.push(r); if (r.code) console.log(`  ${name}: exit ${r.code}: ${r.out.split("\n")[0]}`); }
+    for (let i = 0; i < runs; i++) { const r = await cc(...args(i)); rows.push(r); if (r.code) throw new Error(`${name}: exit ${r.code}: ${r.out.split("\n")[0]}`); }   // the time of a command that failed says nothing
     const ms = rows.map((r) => r.ms).sort((a, b) => a - b), size = rows.map((r) => r.out.length).sort((a, b) => a - b);
     console.log(JSON.stringify({ command: name, runs, p50: Math.round(ms[runs >> 1]), p95: Math.round(ms[Math.min(runs - 1, Math.ceil(runs * 0.95) - 1)]), characters: size[runs >> 1] }));
   }

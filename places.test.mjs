@@ -115,7 +115,7 @@ test("a page's place is read from all its elements, so `collect` ends when the p
   assert.equal(r.code, 0, r.out); assert.match(r.out, /"one line"\n1 lines; the end of the list/);
   assert.equal(m.calls().filter((c) => c.tool === "scroll").length, 2, "looked at twice, then it ends");
   const { x, y } = m.calls().find((c) => c.tool === "scroll").args; assert.deepEqual([x, y], [400, 360], "in the middle of the window, not of a long page");
-  assert.match(m.run(["scroll", ...B]).out, /at its end: it did not move/); assert.match(m.run(["scroll", "up", ...B]).out, /at its top/);
+  assert.match(m.run(["scroll", ...B]).out, /at its end: it did not move/); assert.match(m.run(["scroll", "up", ...B]).out, /did not move up, asked twice/);
   m.set({ answers: { scroll: { code: "element_disabled", effect: "refused" } } }); assert.equal(m.run(["scroll", ...B]).code, 1);
   const out = path.join(m.cwd, "feed.txt"); m.set({ answers: { scroll: { effect: "unverifiable" } } });
   assert.match(m.run(["collect", "--out", out, ...B]).out, /^1 lines \(10 characters\) in /); assert.equal(readFileSync(out, "utf8"), '"one line"\n'); assert.equal(statSync(out).mode & 0o777, 0o600);

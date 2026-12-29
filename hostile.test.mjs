@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import path from "node:path";
 import test from "node:test";
 import { grant, signinKey } from "./approvals.mjs";
-import { barHostOf, barOfTree, elementOf, holdsPage, lineOf, oneLine, ownerStepOf, pageLines, planOf, secretOf, treeOf } from "./chrome-control.mjs";
+import { barHostOf, barOfTree, elementOf, endInSight, holdsPage, lineOf, oneLine, ownerStepOf, pageLines, planOf, secretOf, treeOf } from "./chrome-control.mjs";
 import { B, CHROME, lab1, machine } from "./machine.mjs";
 import { secretsIn } from "./secrets.mjs";
 import { accountOf, handOver } from "./signin.mjs";
@@ -142,7 +142,30 @@ test("command paths, run whole: a window on a desktop that is not on show is sai
 });
 
 test("command paths, run whole: a scroll that the driver could not place is sent again, a click by pixels is not", (t) => {
-  const odd = { code: "px_frame_mismatch", effect: "refused" }, m = machine(t, lab1(['- [11] AXStaticText = "x"'])); m.set({ seq: { scroll: [odd] }, answers: { scroll: { effect: "unverifiable" }, click: odd } });
+  const odd = { code: "px_frame_mismatch", effect: "refused" }, m = machine(t, lab1(['- [11] AXStaticText = "x"'], { elements: [{ role: "AXWebArea", depth: 1 }, { role: "AXStaticText", depth: 2, label: "x", frame: { x: 0, y: 100, w: 9, h: 9 } }] })); m.set({ seq: { scroll: [odd] }, answers: { scroll: { effect: "unverifiable" }, click: odd } });
   assert.equal(m.run(["scroll", ...B]).code, 0); assert.equal(m.calls().filter((c) => c.tool === "scroll").length, 2);
   const r = m.run(["click", "5", "5", ...B]); assert.equal(r.code, 1, r.out); assert.match(r.out, /px_frame_mismatch/); assert.equal(m.acts().length, 1);
+});
+
+const feed = (top, n = 9, inSight = 3) => { const w = at("example.com", "Feed", Array.from({ length: n }, (_, i) => [2, 11 + i, "AXStaticText", undefined, `Post ${i + 1}`])); w.elements.slice(4).forEach((e, i) => { if (i < top) e.frame = { x: 0, y: 100, w: 9, h: 1 }; else if (i < top + inSight) e.frame = { x: 0, y: 100 + 50 * (i - top), w: 9, h: 20 }; }); return w; };
+
+test("command paths, run whole: collect says the end only when the last line is in sight, and goes on when the browser lets a scroll pass", (t) => {
+  const m = machine(t, lab1([])), run = (seq, last) => { m.set({ seq: { get_window_state: seq }, answers: { get_window_state: last, scroll: { effect: "unverifiable" } } }); return m.run(["collect", "30", ...B]); };
+  assert.equal(endInSight(feed(0)), false); assert.equal(endInSight(feed(6)), true); assert.equal(endInSight({ elements: [] }), null);
+  const bar = feed(0); bar.elements.at(-1).frame = { x: 0, y: 580, w: 9, h: 20 }; assert.equal(endInSight(bar), false, "a bar fixed at the foot is not the end");
+  assert.match(run(Array(12).fill(feed(0)), feed(6)).out, /9 lines; the end of the list/, "it stood still for some scrolls, then moved to the end");
+  const stuck = run([], feed(0)); assert.equal(stuck.code, 0); assert.match(stuck.out, /its end is not in sight: more may follow/); assert.doesNotMatch(stuck.out, /the end of the list/);
+});
+
+test("command paths, run whole: scroll asks twice before it says that the page did not move", (t) => {
+  const m = machine(t, lab1([])), scrolls = () => m.calls().filter((c) => c.tool === "scroll").length;
+  m.set({ answers: { get_window_state: feed(0), scroll: { effect: "unverifiable" } } }); assert.match(m.run(["scroll", ...B]).out, /did not move down, asked twice/); assert.equal(scrolls(), 2);
+  m.set({ answers: { get_window_state: feed(6) } }); assert.match(m.run(["scroll", ...B]).out, /at its end/); assert.equal(scrolls(), 3);
+});
+
+test("a driver that takes its time gets it, and one that never answers is said, one process at a time", { timeout: 60_000 }, (t) => {
+  const m = machine(t, lab1([])); m.set({ seq: { get_window_state: [feed(0)] }, answers: { get_window_state: feed(0), scroll: { code: "element_disabled", effect: "refused" }, click: { effect: "unverifiable" } }, slow: { scroll: 4, click: 60 } });
+  const slow = m.run(["scroll", ...B], { CHROME_CONTROL_PACE: "1" }); assert.equal(slow.code, 1, slow.out); assert.match(slow.out, /refused by cua-driver: element_disabled/);
+  const page = at("example.com", "P", [[2, 11, "AXButton", "Send"]]); m.set({ answers: { get_window_state: page } });
+  const never = m.run(["press", "Send", "button", ...B], { CHROME_CONTROL_PACE: "1" }); assert.equal(never.code, 5, never.out); assert.match(never.out, /not known whether the action was done/);
 });

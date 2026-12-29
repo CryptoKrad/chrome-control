@@ -866,18 +866,34 @@ function watch(t, s, act, judge) {
   }
 }
 
+/** The driver answers an action in about a second, and in 3 to 7 on a busy machine (seen 2026-12-29). Until then nobody knows
+ *  whether it was done, so no verdict is given; after this many seconds the command says just that. */
+const PATIENCE = 15;
+/** When the driver answered, in the seconds of `watch`; null while it has not. */
+function answerClock() {
+  let at = null, t0 = Date.now();
+  return (answer, waited) => {
+    if (answer) return (at ??= waited);
+    if ((Date.now() - t0) / 1000 >= PATIENCE) throw new CantRun(`cua-driver did not answer within ${PATIENCE} s, so it is not known whether the action was done: \`read\` the page before you try again`);
+    return null;
+  };
+}
+
 /** Watches the page after an action until it has settled: it changed, two reads in a row agree, and it is not loading.
  *  No fixed wait: a quick page is done in half a second, a slow one gets up to `limit`, and the caller is told which it
  *  was ("settled", "again", "same", "changing", "loading"). The driver's answer is always awaited: what moved on the page may
  *  have moved by itself, while the driver refused. */
 function settle(t, s, was, limit, act = null) {
+  const clock = act && answerClock();
   let last = null, worked = false;   // worked: the page showed something else for a moment, or said that it was busy
   return watch(t, s, act, (x, answer, waited) => {
     const now = movedOf(was, x.tree_markdown, compact(x.tree_markdown), addressOf(x)), quiet = last === now.sign;
     last = now.sign; worked ||= now.real || now.loading;
-    if (quiet && !now.loading && worked && !now.changed && answer) return "again";   // it answered with the text that stood there before
-    if (quiet && !now.loading && now.changed && (!act || answer)) return "settled";
-    if (waited < (now.loading ? Math.max(limit, LIMIT.loading) : limit) || (act && !answer && waited < limit + 3)) return null;
+    const since = clock ? clock(answer, waited) : 0;
+    if (since === null) return null;
+    if (quiet && !now.loading && worked && !now.changed) return "again";   // it answered with the text that stood there before
+    if (quiet && !now.loading && now.changed) return "settled";
+    if (waited < Math.max(now.loading ? LIMIT.loading : 0, limit, since + 1)) return null;
     return now.loading ? "loading" : now.changed ? "changing" : "same";
   });
 }
@@ -888,15 +904,27 @@ export function placeOf(s) {
   const E = s.elements ?? [], i = E.findIndex((e) => e.role === "AXWebArea"), ys = i < 0 ? [] : E.slice(i + 1).filter((e) => e.frame && e.depth > E[i].depth).map((e) => Math.round(e.frame.y));
   return ys.length ? ys.join(" ") : null;
 }
-/** Scrolls with `act` and waits until the page moved and came to rest. `moved` is false at the end of the page. */
+/** Whether no text lies below the window. The driver gives such a text no frame, and one above the window a frame at its
+ *  edge (measured 2026-12-29). Every text counts, not the last one: a bar fixed at the foot of the page is always in sight.
+ *  Null when the driver gives no frames, so nothing can be told. */
+export function endInSight(s) {
+  const E = s.elements ?? [], i = E.findIndex((e) => e.role === "AXWebArea"), P = i < 0 ? [] : E.slice(i + 1).filter((e) => e.depth > E[i].depth);
+  if (!P.some((e) => e.frame)) return null;
+  return P.every((e) => e.frame || !String(e.label ?? e.value ?? "").trim());
+}
+/** Scrolls with `act` and waits until the page moved and came to rest. `moved` is false when it stayed where it was: at its
+ *  end, or because the browser let the scroll pass (seen as the first action after a launch). */
 function scrolled(t, s, act) {
   const y0 = placeOf(s), was = compact(s.tree_markdown).join("\n");
+  const clock = answerClock();
   let last = null;
   const r = watch(t, s, act, (x, answer, waited) => {
     const y = placeOf(x), text = compact(x.tree_markdown).join("\n"), sign = `${y}\n${text}`, quiet = sign === last;
     last = sign;
-    if (quiet && answer && (y !== y0 || (y0 === null && text !== was))) return "settled";
-    return waited < (y === y0 && answer ? 1.2 : LIMIT.scroll) ? null : y === y0 && text === was ? "same" : "changing";
+    const since = clock(answer, waited);
+    if (since === null) return null;
+    if (quiet && (y !== y0 || (y0 === null && text !== was))) return "settled";
+    return waited < (y === y0 ? Math.max(1.2, since + 0.6) : Math.max(LIMIT.scroll, since + 1)) ? null : y === y0 && text === was ? "same" : "changing";
   });
   const y = placeOf(r.s);
   return { ...r, moved: y !== null && y0 !== null ? y !== y0 : r.state !== "same" };   // by the place alone when there is one: a clock on the page is not a movement
@@ -1483,27 +1511,31 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   if (cmd === "scroll") {
     const [dir, n] = /^(?:up|down)$/.test(a ?? "") ? [a, b] : ["down", a], times = Number(n ?? 1);
     if (!(times >= 1 && times <= 20)) refuse("scroll [down|up] [1 to 20 screens]");
-    const done = scrolled(t, s, (x) => scroll(x, dir, times)), no = done.answer && refusalOf(done.answer);
+    let done = scrolled(t, s, (x) => scroll(x, dir, times));
+    const atEnd = () => dir === "down" && endInSight(done.s);
+    if (done.state !== "refused" && !done.moved && !atEnd()) { s = done.s; done = scrolled(t, s, (x) => scroll(x, dir, times)); }
+    const no = done.answer && refusalOf(done.answer);
     if (no) refuse(`refused by cua-driver: ${no}`);
     stayInside(done.s);
-    if (!done.moved) { console.log(`the page is at its ${dir === "up" ? "top" : "end"}: it did not move`); process.exit(0); }
+    if (!done.moved) { console.log(atEnd() ? "the page is at its end: it did not move" : `the page did not move ${dir}, asked twice`); process.exit(0); }
     const { added } = changed(was.lines, compact(done.s.tree_markdown));
     console.log(added.length ? `scrolled; ${added.length} new lines\n${added.slice(0, 25).join("\n")}` : "scrolled; no new lines (the page held them already)"); process.exit(0);
   }
-  if (cmd === "collect") {   // each line once, in the order it came; it ends when the page does not move any more, looked at twice because a feed may still be loading
+  if (cmd === "collect") {   // each line once, in the order it came; it ends when no text lies below the window and the page does not move, looked at twice because a feed may still be loading
     const most = Number(a ?? 10), seen = new Set(), lines = [];
     if (!(most >= 1 && most <= 100)) refuse("collect [1 to 100 screens]");
     if (opts.out) { mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true }); writePrivate(path.resolve(opts.out), ""); }   // a place that cannot be written is known before the first screen
     const add = (x) => { for (const l of compact(x.tree_markdown, false, 0).map((y) => y.trim())) if (!seen.has(l)) { seen.add(l); lines.push(plain(mask(l, KNOWN))); } };
     add(s);
     let i = 0, none = 0;
-    for (; i < most && none < 2; i++) {
+    const ended = () => none >= 2 && endInSight(s) !== false;
+    for (; i < most && none < 5 && !ended(); i++) {
       if (i) visit(addressOf(s));
       const done = scrolled(t, s, (x) => scroll(x, "down", 1)), no = done.answer && refusalOf(done.answer);
       if (no) refuse(`refused by cua-driver: ${no}`);
       s = done.s; stayInside(s, "the page went there while it was collected"); add(s); none = done.moved ? 0 : none + 1;
     }
-    const all = lines.join("\n"), end = none >= 2 ? "the end of the list" : `stopped after ${i} screens; more may follow`;
+    const all = lines.join("\n"), end = ended() ? "the end of the list" : none >= 5 ? "the page does not move any more, but its end is not in sight: more may follow" : `stopped after ${i} screens; more may follow`;
     if (opts.out) { writePrivate(path.resolve(opts.out), `${all}\n`); console.log(`${lines.length} lines (${all.length} characters) in ${path.resolve(opts.out)}; ${end}`); }
     else console.log(`${all}\n${lines.length} lines; ${end}`);
     process.exit(0);

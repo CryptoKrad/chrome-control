@@ -211,6 +211,12 @@ MUTATIONS = [
     ("a window on another desktop is read as an empty page", "if (s.background_input?.exact_window?.status === \"ax_unresolved\" && waited >= 2) throw", "if (false) throw"),
     ("another window is used in place of one on another desktop", "if (kept && p.off?.includes(kept.window_id)) throw", "if (false) throw"),
     ("a click by pixels is sent twice", "(x) => (x === s ? begin(\"click\", { ...here, x: Number(a), y: Number(b) }) : null)", "() => begin(\"click\", { ...here, x: Number(a), y: Number(b) })"),
+    ("a verdict is given before the driver has answered", "    if (since === null) return null;\n    if (quiet && !now.loading && worked", "    if (quiet && !now.loading && worked"),
+    ("scroll: a driver that is slow to answer is the end of the page", "    if (since === null) return null;\n    if (quiet && (y", "    if (since === null && waited < 3) return null;\n    if (quiet && (y"),
+    ("a driver that never answers is taken for done", "if ((Date.now() - t0) / 1000 >= PATIENCE) throw", "if ((Date.now() - t0) / 1000 >= PATIENCE) return waited; if (false) throw"),
+    ("collect: a bar fixed at the foot passes for the end", "return P.every((e) => e.frame ||", "return P.slice(-1).every((e) => e.frame ||"),
+    ("collect: the end is said while more lies below", "none >= 2 && endInSight(s) !== false", "none >= 2"),
+    ("scroll: a scroll that the browser let pass is not sent again", "if (done.state !== \"refused\" && !done.moved && !atEnd())", "if (false)"),
     ("the shared driver is used", '"--socket", DRIVER], { encoding: "utf8"', '], { encoding: "utf8"'),
 ]
 
