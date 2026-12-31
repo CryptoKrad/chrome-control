@@ -27,7 +27,10 @@ const passed = [];
 // the front app, with the time of each change: a browser that comes forward and goes back is seen too, with the step it was in
 const seen = path.join(home, "front.log"); writeFileSync(seen, "");
 const watcher = spawn("perl", ["-MTime::HiRes=time,sleep", "-e", '$|=1; $l=""; while(1){ $f=`lsappinfo front`; chomp $f; $n=`lsappinfo info -only pid $f`; $n=~s/\\D//g; if($n ne $l){ printf "%d %s\\n", time*1000, $n; $l=$n } sleep 0.03 }'], { stdio: ["ignore", openSync(seen, "a"), "ignore"] });
-const inFront = (from, to) => { const L = readFileSync(seen, "utf8").trim().split("\n").map((l) => l.split(" ").map(Number)); return L.reduce((sum, [at, p], i) => sum + (p === pid ? Math.max(0, Math.min(to, L[i + 1]?.[0] ?? to) - Math.max(from, at)) : 0), 0); };
+// When the app in front ends, macOS itself picks the next one, and that can be this browser: seen 2026-12-30, when another
+// program's crash window was closed during a step (1.0 s, by macOS's own log). That time is not the tool's.
+const ended = (p) => { try { process.kill(p, 0); return false; } catch (e) { return e.code === "ESRCH"; } };
+const inFront = (from, to) => { const L = readFileSync(seen, "utf8").trim().split("\n").map((l) => l.split(" ").map(Number)); return L.reduce((sum, [at, p], i) => sum + (p === pid && !(L[i - 1]?.[1] > 0 && ended(L[i - 1][1])) ? Math.max(0, Math.min(to, L[i + 1]?.[0] ?? to) - Math.max(from, at)) : 0), 0); };
 const MOMENT = 400;   // ms: the guard puts the front app back within about 0.1 s; a loaded machine takes longer
 let pid = 0, began = Date.now(); const forward = [];   // pid: the browser's process, also for the tab checks by Apple Events
 const inPlaces = (hosts, run) => { env.CHROME_CONTROL_PLACES = hosts; try { return run(); } finally { delete env.CHROME_CONTROL_PLACES; } };

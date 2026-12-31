@@ -245,13 +245,13 @@ A command ends when the page has changed and come to rest. It does not wait for 
 
 | Command | 0.5.2 | 0.6.0 |
 |---|---|---|
-| `read`, `find` | 0.3 | 0.3 |
-| `press` | 7.0 | 1.4 |
-| `fill` | 5.1 | 1.4 |
+| `read`, `find` | 0.3 | 0.4 |
+| `press` | 7.0 | 1.9 |
+| `fill` | 5.1 | 1.8 |
 | `type` | 5.1 | 1.8 |
-| `open` | 16.5 | 4.8 |
+| `open` | 16.5 | 5.0 |
 
-About 1 second of each action is cua-driver's own wait. [The method and the slow ends](docs/research/speed-2026-12-29.md).
+About 1 second of each action is cua-driver's own wait. The tool waits for that answer, so it never calls an action done that the driver refused. [The method and the slow ends](docs/research/speed-2026-12-31.md).
 
 ## Limits
 - **macOS, and Google Chrome or Brave only.** It needs cua-driver with its two permissions.

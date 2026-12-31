@@ -2,7 +2,7 @@
 """Removal proofs: each guard of chrome-control.mjs is taken out in turn and `node --test` must fail.
 Run from the repo root: python3 lab/proofs.py [word ...]. Each proof runs on a copy of the files in a temp folder, several at
 once, so the checkout is never edited and a proof never sees another proof's change."""
-import os, signal, subprocess, sys, tempfile
+import os, re, signal, subprocess, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -247,36 +247,55 @@ MUTATIONS = [
     ("old faults are counted", "now - Date.parse(m[1]) < 7 * 86_400_000", "true"),
 ]
 
+SLOW = "/run whole|real terminal|one process at a time/"; MANY = {"property.test.mjs", "chaos.test.mjs"}
+TESTS = sorted(f for f in FILES if f.endswith(".test.mjs"))
+# the fastest first, for the first test that fails is enough: single rules, then thousands of made-up pages, then whole commands
+STAGES = [[f"--test-skip-pattern={SLOW}", *(f for f in TESTS if f not in MANY)], [f"--test-skip-pattern={SLOW}", *sorted(MANY)], [f"--test-name-pattern={SLOW}"]]
+WHOLE = threading.Semaphore(3)   # whole commands wait for a (made-up) driver, with time limits: too many at once and they fail by themselves
+
 def proof(m):
     name, old, new, file = (*m, SRC)[:4]   # a guard of another module names its file fourth
     if source[file].count(old) != 1:
-        return name, "NOT ONE"
-    return name, "caught" if fails(file, old, new) else "MISSED"
+        return name, "NOT ONE", ""
+    by = fails(file, old, new)
+    if by is None:
+        return name, "MISSED", ""
+    # The same test has to pass now with nothing taken out. On a busy Mac a test can fail by its time limit, and that
+    # passed for a proof: eight unchanged copies were all "caught" (seen 2026-12-31).
+    return name, "UNSURE" if fails(SRC, "", "", by) else "caught", by
 
-def fails(file, old, new):
-    """Whether the tests fail in a copy of the files with this one change."""
+def fails(file, old, new, test=None):
+    """The name of the first test that fails in a copy of the files with this one change, or None. `test`: only that one."""
     with tempfile.TemporaryDirectory(prefix="cc-proof-") as d:
         for f in FILES:
             open(os.path.join(d, f), "w").write(source[f].replace(old, new) if f == file else source[f])
         for folder in ("docs", "lab", "skills", "REVIEW.md"):   # read by tests, never written
             os.symlink(os.path.join(ROOT, folder), os.path.join(d, folder))
-        def run(*only):   # the first test that fails is enough
+        def run(only):
             p = subprocess.Popen(["node", "--test", "--test-reporter=tap", *only], cwd=d, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
             for line in p.stdout:
                 if line.lstrip().startswith("not ok"):
-                    os.killpg(p.pid, signal.SIGTERM); p.wait(); return True
-            return p.wait() != 0
-        slow = "/run whole|real terminal|one process at a time/"; many = {"property.test.mjs", "chaos.test.mjs"}; tests = sorted(f for f in FILES if f.endswith(".test.mjs"))
-        # the fastest first, for the first test that fails is enough: single rules, then thousands of made-up pages, then whole commands
-        return run(f"--test-skip-pattern={slow}", *(f for f in tests if f not in many)) or run(f"--test-skip-pattern={slow}", *sorted(many)) or run(f"--test-name-pattern={slow}")
+                    os.killpg(p.pid, signal.SIGTERM); p.wait()
+                    return re.sub(r"\\(.)", r"\1", re.sub(r"^\s*not ok \d+ - ", "", line).strip())
+            return f"exit {p.returncode}" if p.wait() else None
+        if test:   # a file that does not even load is named by its path: then the whole stage
+            if test.endswith(".mjs") or test.startswith("exit "):
+                return run(STAGES[0])
+            with WHOLE:
+                return run(["--test-name-pattern=^" + re.sub(r"([.*+?^${}()|\[\]\\/])", r"\\\1", test) + "$"])
+        for stage in STAGES[:2]:
+            by = run(stage)
+            if by: return by
+        with WHOLE:
+            return run(STAGES[2])
 
-old = [m[0] for m in MUTATIONS if source[(*m, SRC)[3]].count(m[1]) != 1]
-if old:   # known in a moment, not after an hour
-    sys.exit("these proofs name a text that is not in the code exactly once, so they prove nothing: " + "; ".join(old))
 only = [w for w in sys.argv[1:] if w != "--check"]   # words: run the proofs whose name holds one of them
 none = [w for w in only if not any(w in m[0] for m in MUTATIONS)]
 if none:   # nothing taken out is nothing proved
-    sys.exit("no proof has a name with: " + ", ".join(none))
+    sys.exit("no proof has a name with: " + ", ".join(none))   # and before the next check, or this script's own test would fail in every copy, and so catch every proof (seen 2026-12-31)
+old = [m[0] for m in MUTATIONS if source[(*m, SRC)[3]].count(m[1]) != 1]
+if old:   # known in a moment, not after an hour
+    sys.exit("these proofs name a text that is not in the code exactly once, so they prove nothing: " + "; ".join(old))
 if "--check" in sys.argv:
     print(f"{len(MUTATIONS)} proofs, each names one text of the code"); sys.exit(0)
 if fails(SRC, "", ""):   # in a copy like every proof's: a test that fails there for another reason would "catch" everything
@@ -284,8 +303,8 @@ if fails(SRC, "", ""):   # in a copy like every proof's: a test that fails there
 MUTATIONS = [m for m in MUTATIONS if not only or any(w in m[0] for w in only)]
 missed = 0
 with ThreadPoolExecutor(max_workers=max(2, (os.cpu_count() or 4) // 2)) as pool:
-    for name, verdict in pool.map(proof, MUTATIONS):
-        print(f"{verdict:8}{name}")
+    for name, verdict, by in pool.map(proof, MUTATIONS):
+        print(f"{verdict:8}{name}{f'   <- {by}' if by else ''}", flush=True)
         missed += verdict != "caught"
-print(f"{len(MUTATIONS)} proofs, {missed} missed")
+print(f"{len(MUTATIONS)} proofs, {missed} missed or unsure")
 sys.exit(1 if missed else 0)

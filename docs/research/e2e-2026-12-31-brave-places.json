@@ -1,26 +1,54 @@
 {
- "date": "2026-12-29",
- "app": "chrome",
- "browser": "Google Chrome 159.0.8154.113",
+ "date": "2026-12-31",
+ "app": "brave",
+ "browser": "Brave Browser 158.1.100.62",
  "driver": "cua-driver 0.24.0",
- "tool": "chrome-control 0.5.2",
+ "tool": "chrome-control 0.6.0",
  "forward": [
   {
    "name": "launch stays behind the front app",
    "ms": 43
   },
   {
+   "name": "open a feed",
+   "ms": 40
+  },
+  {
+   "name": "open a page that writes an address bar into its texts",
+   "ms": 44
+  },
+  {
+   "name": "open the lab's sign-in page",
+   "ms": 43
+  },
+  {
+   "name": "open it with a small window for the provider",
+   "ms": 42
+  },
+  {
+   "name": "signin works through the small window",
+   "ms": 44
+  },
+  {
+   "name": "open it for a permission to give",
+   "ms": 46
+  },
+  {
    "name": "open it for a password",
-   "ms": 99
+   "ms": 85
   }
  ],
- "commit": "030d988",
+ "commit": "3d595b6",
  "passed": [
   "launch stays behind the front app",
   "open a feed",
   "scroll brings new lines",
   "collect goes to the end of the feed",
   "shot writes a picture",
+  "open a page that writes an address bar into its texts",
+  "such a page is still held to its own host",
+  "a button that is only a text is not there",
+  "the page behind the texts still works",
   "a sign-in needs an approval",
   "open the lab's sign-in page",
   "signin picks the one exact account",
