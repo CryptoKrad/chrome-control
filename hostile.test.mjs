@@ -180,3 +180,21 @@ test("nothing is sent before the front guard watches, one process at a time", (t
   const before = m.calls().length; m.run(["launch", "other"]);
   assert.deepEqual(m.calls().slice(before).map((c) => c.tool).filter((x) => x === "watching" || x === "launch_app"), ["watching", "launch_app"], "a launch waits too");
 });
+
+test("a driver that ended by itself is started again: a read is repeated, a press looks for its element anew, one process at a time", (t) => {
+  // the fake driver says once, at the call of `tool` numbered `at`, what cua-driver's command says when its driver is gone
+  const go = (tool, at, args, tree) => {
+    const m = machine(t, lab1(['- [11] AXButton "Go" [actions=[press]]'])); if (tree) m.set({ answers: { get_window_state: tree } });
+    const sh = path.join(m.bin, "cua-driver"), real = readFileSync(sh, "utf8"), log = path.join(m.dir, "calls.log");
+    writeFileSync(sh, real.replace('[ "$1" = "call" ] || exit 0\n', `[ "$1" = "call" ] || exit 0\nif [ "$2" = "${tool}" ]; then echo x >> "${m.dir}/seen"; [ "$(wc -l < "${m.dir}/seen" | tr -d ' ')" = "${at}" ] && { printf 'gone\\t{}\\t\\n' >> "${log}"; echo "Cua Driver daemon is not running on x." >&2; exit 1; }; fi\n`), { mode: 0o755 });
+    return { m, r: m.run([...args, ...B]) };
+  };
+  const read = go("get_window_state", 1, ["read"]); assert.equal(read.r.code, 0, read.r.out); assert.match(read.r.out, /button "Go"/); assert.equal(read.m.calls().filter((c) => c.tool === "gone").length, 1);
+  const press = go("click", 1, ["press", "Go", "button"]), order = press.m.calls().map((c) => c.tool); assert.equal(press.r.code, 0, press.r.out);
+  assert.equal(press.m.acts().length, 1, "sent once"); assert.ok(order.slice(order.indexOf("gone"), order.indexOf("click")).includes("get_window_state"), "from a new read, never by the old reference");
+  const strip = at("example.com", "Docs", [[2, 11, "AXHeading", "Text"]]), row = windowOf([[1, 20, "AXRadioButton", "Docs"], [1, 21, "AXButton", "Close"], [1, 22, "AXRadioButton", "Mail"]]);
+  const close = go("click", 1, ["close-tab", "Docs"], { ...strip, tree_markdown: `${strip.tree_markdown}\n${row.tree_markdown}`, elements: [...strip.elements, ...row.elements] });
+  assert.equal(close.r.code, 1, close.r.out); assert.match(close.r.out, /snapshot_expired; nothing closed/); assert.equal(close.m.acts().length, 0, "the new driver never gets a reference of the old one");
+  const dead = go("get_window_state", 1, ["read"]); writeFileSync(path.join(dead.m.bin, "cua-driver"), '#!/bin/sh\n[ "$1" = "--version" ] && { echo "cua-driver 0.24.0"; exit 0; }\necho "Cua Driver daemon is not running on x." >&2; exit 1\n', { mode: 0o755 });
+  const never = dead.m.run(["read", ...B]); assert.equal(never.code, 5, never.out); assert.match(never.out, /was started and does not answer/);
+});

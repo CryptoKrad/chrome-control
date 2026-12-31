@@ -692,30 +692,39 @@ export function doneOf(r) {
   return null;
 }
 
+/** cua-driver's command looks for its driver before it sends anything (read in its source, 0.24.0), so after these words
+ *  nothing was done. The driver ends by itself, rarely, with "Too many open files" (seen 2026-12-29, about once in 45 `open`). */
+class Gone extends CantRun {}
+const EXPIRED = { effect: "refused", code: "snapshot_expired" };   // what the reads of a driver that is gone are worth: the element has to be read again
+
 /** The driver's answer from what its command printed, or the fault that it was. */
 function answered(tool, code, out, err = "") {
   const r = answerOf(out);
   if (code === 0 || r.text === undefined) return r;   // a refusal is an answer too
-  throw new CantRun(`cua-driver failed on ${tool}: ${(r.text || String(err)).trim().split("\n")[0] || `exit ${code}`}`);
+  throw new (/daemon is not running on/.test(err) ? Gone : CantRun)(`cua-driver failed on ${tool}: ${(r.text || String(err)).trim().split("\n")[0] || `exit ${code}`}`);
 }
 
 const ACTS = /^(?:click|set_value|type_text|press_key|scroll|launch_app)$/;   // the driver's tools that may bring the browser forward
 let GUARD = null;   // the file into which this command's front guard writes that it is watching
-/** Waits, at most 2 s, until the front guard watches: it needs 0.1 to 0.7 s to start, and a browser that came forward before
- *  that stood in front for up to 0.3 s longer (measured 2026-12-29). */
+/** Waits, at most 5 s, until the front guard watches: it needs 0.1 to 0.7 s to start, on an overloaded Mac more than 2 s, and
+ *  a browser that came forward before that stood in front for up to 0.3 s longer (measured 2026-12-29 and 30). */
 function guarded() {
   if (!GUARD) return;
   const file = GUARD, t0 = Date.now(); GUARD = null;
-  while (Date.now() - t0 < 2000) { try { if (statSync(file).size) break; } catch { break; } sleep(0.02); }
+  while (Date.now() - t0 < 5000) { try { if (statSync(file).size) break; } catch { break; } sleep(0.02); }
   rmSync(file, { force: true });
 }
 
-function cua(tool, args) {
+function cua(tool, args, last = false) {   // last: a driver that is gone is not started again
   if (ACTS.test(tool)) guarded();
   const r = spawnSync("cua-driver", ["call", tool, JSON.stringify(args), "--socket", DRIVER], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 });   // a long admin page's tree passes the default 1 MB
   if (r.error?.code === "ENOENT") throw new CantRun("cua-driver is not installed: README, Install, step 1");
   if (r.error) throw new CantRun(`cua-driver failed on ${tool}: ${r.error.message}`);
-  return answered(tool, r.status, r.stdout, r.stderr);
+  try { return answered(tool, r.status, r.stdout, r.stderr); } catch (e) {
+    if (!(e instanceof Gone) || last) throw e;
+    ensureDriver();
+    return args.snapshot_id ? EXPIRED : cua(tool, args, true);
+  }
 }
 
 /** An action started, not waited for: cua-driver 0.24.0 answers one second after it acted, and the page shows the effect
@@ -731,7 +740,7 @@ function begin(tool, args) {
     if (got || !existsSync(`${file}.code`)) return got;
     const [code, out, err] = ["code", "out", "err"].map((x) => { const t = readFileSync(`${file}.${x}`, "utf8"); rmSync(`${file}.${x}`, { force: true }); return t; });
     SENT.delete(sent);
-    return (got = answered(tool, Number(code), out, err));
+    try { return (got = answered(tool, Number(code), out, err)); } catch (e) { if (!(e instanceof Gone)) throw e; ensureDriver(); return (got = EXPIRED); }
   } };
   SENT.add(sent); return sent;
 }
@@ -748,7 +757,7 @@ function drain() {
 
 /** Starts the tool's own driver when it does not answer, without the drawn cursor, which costs 1.4 s an action. */
 function ensureDriver() {
-  const up = () => { try { cua("list_windows", { pid: 1 }); return true; } catch (e) { if (/not installed/.test(e.message)) throw e; return false; } };
+  const up = () => { try { cua("list_windows", { pid: 1 }, true); return true; } catch (e) { if (/not installed/.test(e.message)) throw e; return false; } };
   if (up()) return;
   mkdirSync(path.dirname(DRIVER), { recursive: true });
   try { execFileSync("open", ["-n", "-g", "-a", "CuaDriver", "--args", "serve", "--no-overlay", "--socket", DRIVER], { stdio: "ignore" }); } catch { throw new CantRun("cua-driver is not running and CuaDriver.app did not start: README, Install, step 1"); }

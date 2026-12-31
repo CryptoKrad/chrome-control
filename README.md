@@ -264,6 +264,7 @@ About 1 second of each action is cua-driver's own wait. [The method and the slow
 - **No page internals.** It has no access to the DOM, JavaScript, the console or the network, and it cannot attach a file or name a download folder.
 - **SSO sign-in was tried only on the lab's stand-in provider**, not yet on Google's or Microsoft's own pages.
 - **A window on a desktop that is not on show cannot be read**, for example while another app is in full screen. macOS gives no content for it. The tool stops with exit 3 and says so.
+- **cua-driver 0.24.0 can end by itself**, rarely, with "Too many open files" (once in about 45 page openings on a busy Mac, 2026-12-29). The tool starts it again and carries on: nothing had been sent at that moment, and the element is looked up anew.
 - **Not measured:** a minimized window and a second display. The tool warns about the first.
 
 ## Test

@@ -222,6 +222,9 @@ MUTATIONS = [
     ("collect: the menu bar counts as a part of the page", "E.slice(i + 1, n < 0 ? undefined : i + 1 + n)", "E.slice(i + 1)"),
     ("collect: the end is said while more lies below", "none >= 2 && endInSight(s) !== false", "none >= 2"),
     ("scroll: a scroll that the browser let pass is not sent again", "if (done.state !== \"refused\" && !done.moved && !atEnd())", "if (false)"),
+    ("a driver that ended is not started again for a read", "if (!(e instanceof Gone) || last) throw e;", "throw e;"),
+    ("a driver that ended is not started again for an action", "if (!(e instanceof Gone)) throw e; ensureDriver(); return (got = EXPIRED);", "throw e;"),
+    ("an old reference is sent to a new driver", "return args.snapshot_id ? EXPIRED : cua(tool, args, true);", "return cua(tool, args, true);"),
     ("the shared driver is used", '"--socket", DRIVER], { encoding: "utf8"', '], { encoding: "utf8"'),
 ]
 
