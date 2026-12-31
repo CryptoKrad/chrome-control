@@ -19,7 +19,7 @@ It is an open alternative to [Claude in Chrome](https://code.claude.com/docs/en/
 
 ```sh
 $ chrome-control read
-page: Overview (window 1201)
+page: Overview (window 1201), text from search.google.com
 combobox "Inspect any URL in example.com"
 button "Search"
 $ chrome-control fill "Inspect any URL in example.com" https://example.com/pricing
@@ -269,10 +269,14 @@ About 1 second of each action is cua-driver's own wait. [The method and the slow
 
 ## Test
 ```sh
+node lab/verify.mjs [--browser] # all of it in order, the quick checks first; its last line says what was checked and what was not
 node --test                     # the rules and the command paths, on a fake machine: no browser, no cua-driver; CI runs this on every push
+node lab/differential.mjs       # this version and the released one read the same made-up pages; a difference that nobody approved fails
 python3 lab/proofs.py           # removes each guard in turn, on temp copies; the tests must fail every time
 node lab/e2e.mjs [--app brave]  # every command and a steps file end to end, in a throwaway background browser; writes docs/research/e2e-<date>-<app>.json
+node lab/chaos.mjs              # kills and stops the driver, and races three commands, in the same kind of browser; the page counts what reached it
 ```
+[What must always hold](docs/architecture/INVARIANTS.md), and [what a review looks at](REVIEW.md). In Claude Code, the `verify` skill of this repo picks the right checks for a change.
 
 ## How it compares, and how to build it again
 22 tools were read for this project, each with a page and a checklist: [docs/landscape/CHECKLIST.md](docs/landscape/CHECKLIST.md) shows what this tool has, what is missing and what was left out on purpose. [docs/REBUILD.md](docs/REBUILD.md) gives the parts, the rules and the order of work.

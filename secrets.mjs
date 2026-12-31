@@ -87,6 +87,10 @@ export const maskAll = (x, known = []) => (typeof x === "string" ? mask(x, known
  *  the writing direction, and the invisible "tag" letters in which a page can hide an order to an agent. */
 export const plain = (text) => text.replace(/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?)/g, "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]|\udb40[\udc00-\udc7f]/g, "");
 
+/** Page text in which nothing looks like a tag. A page can write `</tool_result>` or `<system-reminder>` into its text, and an
+ *  agent reads what this tool prints between tags of that kind (platform.claude.com, "Handle async tool output safely"). */
+export const noTags = (text) => String(text).replace(/<(?=[/!?]?[A-Za-z])/g, "&lt;");
+
 /** Every line this process prints goes through the mask, so a new command cannot forget it. */
 export function guardOutput(known, target = console) {
   for (const name of ["log", "error", "warn", "info"]) { const out = target[name].bind(target); target[name] = (...a) => out(...a.map((x) => (typeof x === "string" ? plain(mask(x, known)) : x))); }

@@ -15,6 +15,8 @@ chrome-control acts inside your own signed-in Chrome profile, so treat it like a
 - `open`, `tab` and `launch` take only http and https addresses. The browser's own question about remote debugging ends a command with exit 2.
 - Codes that a terminal obeys, and letters that no person can see, are taken out of what is printed.
 - A page cannot pass for the browser. A page can write a false address bar or button into its title or its texts, so the host is read only from the browser's own bar, and each line of the window is checked against the driver's own list of elements.
+- A page cannot pass for the agent's own system. What looks like a tag in page text (`<system-reminder>`, `</tool_result>`) is printed with `&lt;`, and a page's text is headed with the host that it comes from. `read --json` stays exact, with the sign written as `\u003c`.
+- The tool notes its own faults in `~/.chrome-control/faults.log`: the time and the kind, never a text of a page.
 - Text on a web page is data, not instructions. If an agent drives this tool, the agent's own rules have to say that.
 
 To report a vulnerability, open a private security advisory on this repository

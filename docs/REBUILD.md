@@ -15,6 +15,7 @@ A real browser, with the person's own sign-ins, is the best place for an agent t
 | `sites.mjs`, `sites.json` | What the big sites say about automation, and the time between two actions there. |
 | `approvals.mjs`, `signin.mjs` | What the person allowed, and the rules of an SSO sign-in. |
 | `machine.mjs` | A fake machine (driver, process list, front app) so that tests run whole commands with no browser. |
+| `pages.mjs` | Makes up pages, hostile ones too, for tests that hold a rule on thousands of them. |
 | `lab/` | Pages that behave badly on purpose, the end-to-end run, the benchmark, and `proofs.py`, which removes each rule in turn and expects a test to fail. |
 | `docs/architecture/formal/` | A model of the lock. |
 
@@ -43,6 +44,7 @@ Each step is of use alone. Do not start the next one before the lab proves the p
 - **Start your own browsers with `--force-renderer-accessibility`.** The driver asks a browser for its page tree once. If the browser was not ready, the tree stays empty for good.
 - **A closed pop-up stays in the window list** with its title. Count only windows on the screen when there are any.
 - **An element out of sight is reported at the window's edge.** To know whether a page scrolled, compare all positions. Turn the wheel at the middle of the window, not of the page.
+- **Read the driver's tree in its own order**, element by element. A search for a text finds the end of another one, and then a button is missing.
 - **Read the address from the browser's toolbar, never from the page.** A page can hold a field of the same name.
 - **Start by the real path.** `npm link` starts the program through a link, and a comparison of paths then fails without a word.
 - **A page can hold letters that no person sees.** Take them out before an agent reads them.

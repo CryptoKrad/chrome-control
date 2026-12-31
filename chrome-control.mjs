@@ -12,7 +12,7 @@ import { isatty } from "node:tty";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { DAYS, approved, grant, grantsIn, revoke, signinKey } from "./approvals.mjs";
-import { SECRET_FIELD, guardOutput, mask, maskAll, plain, secretsIn } from "./secrets.mjs";
+import { SECRET_FIELD, guardOutput, mask, maskAll, plain, secretsIn, noTags } from "./secrets.mjs";
 import { PROVIDERS, accountOf, handOver, ofProvider, startOf } from "./signin.mjs";
 import { hostOf, noticeOf, siteOf, turnOf, within } from "./sites.mjs";
 
@@ -320,10 +320,12 @@ export function keptWindow(windows, kept, profileName, only = false) {
   return w ?? windowOf(windows, profileName, only);
 }
 
+const PRESSABLE = /actions=\[[^\]]*press[^\]]*\]\]$/;   // at the end of the line, where the driver writes it: a text of the page can hold the same words (found against the released version, 2026-12-30)
 /** The index of the element whose quoted label is exactly `label` (of that role, when given: the window's tree also
  *  holds the browser's menu bar, whose "New Tab" items are not the tab strip's button); null when none or several. The role is
  *  taken as printed or as the tree has it ("button", "AXButton"), and a label that ends "…" is a label's opening. */
 export function elementOf(markdown, label, role = "") {
+  if (label.includes("&lt;")) { const i = elementOf(markdown, label.replaceAll("&lt;", "<"), role); if (i !== null) return i; }   // a label copied from what `read` printed
   const want = role.replace(/^AX/i, "").toLowerCase(), cut = label.length > 1 && label.endsWith("…") ? label.slice(0, -1) : null;
   const hits = withoutColumns(markdown).filter((l) => {
     const m = /^\s*- \[\d+\] AX(\w+)(.*)$/.exec(l);
@@ -331,7 +333,7 @@ export function elementOf(markdown, label, role = "") {
     if (cut !== null) return m[2].startsWith(` "${cut}`) || (want !== "" && m[2].startsWith(` = "${cut}`));
     return m[2].startsWith(` "${label}"`) || m[2].startsWith(` = "${label}"`);   // a combo box may show only its value; a text in its help or its description is not its name
   });
-  const one = hits.length === 1 ? hits : hits.filter((l) => /actions=\[[^\]]*press/.test(l));   // a list option repeats its text in a child that cannot be pressed
+  const one = hits.length === 1 ? hits : hits.filter((l) => PRESSABLE.test(l));   // a list option repeats its text in a child that cannot be pressed
   if (one.length === 1) return Number(/\[(\d+)\]/.exec(one[0])[1]);
   const L = withoutColumns(markdown), depth = (l) => l.search(/\S/), from = L.indexOf(hits[0]);   // a link's label repeated by the texts inside it is one element: the outermost
   let end = from + 1;
@@ -346,7 +348,7 @@ export const lineOf = (markdown, idx) => markdown.split("\n").find((l) => l.trim
  *  last slash, and on the new tab page an address from history as "<address>, press Tab then Enter to Remove
  *  Suggestion., 1 of 8" (measured 2026-11-17). Null when none or several, so nothing else offered is ever pressed. */
 export function suggestionOf(markdown, url) {
-  const hits = markdown.split("\n").filter((l) => { const m = /^\s*- \[\d+\] AXStaticText = "(.*?)(?:, press Tab then Enter to Remove Suggestion\.)?, \d+ of \d+"/.exec(l); return m && (m[1] === url || m[1] === url.replace(/\/$/, "")) && /actions=\[[^\]]*press/.test(l); });
+  const hits = markdown.split("\n").filter((l) => { const m = /^\s*- \[\d+\] AXStaticText = "(.*?)(?:, press Tab then Enter to Remove Suggestion\.)?, \d+ of \d+"/.exec(l); return m && (m[1] === url || m[1] === url.replace(/\/$/, "")) && PRESSABLE.test(l); });
   return hits.length === 1 ? Number(/\[(\d+)\]/.exec(hits[0])[1]) : null;
 }
 
@@ -360,7 +362,7 @@ export function listedIn(markdown = "", url = "") {
   const hits = [];
   for (const l of L.slice(2)) {
     if (!/^    /.test(l)) break;   // the list ends; the browser's menus follow
-    const m = /^    - \[(\d+)\] AXStaticText = "(.*?)(?:, press Tab then Enter to Remove Suggestion\.)?(?:, \d+ of \d+)?" .*actions=\[[^\]]*press/.exec(l);
+    const m = /^    - \[(\d+)\] AXStaticText = "(.*?)(?:, press Tab then Enter to Remove Suggestion\.)?(?:, \d+ of \d+)?" .*actions=\[[^\]]*press[^\]]*\]\]$/.exec(l);
     if (m && (m[2] === url || m[2] === url.replace(/\/$/, ""))) hits.push(Number(m[1]));
   }
   return hits.length === 1 ? hits[0] : null;
@@ -499,12 +501,21 @@ export function ignoredByGit(file) { return spawnSync("git", ["check-ignore", "-
  *  (measured 2026-12-29, Chrome 159). So with the driver's structured elements at hand, their texts are put on one line
  *  first, and then a numbered line counts only with the next higher number and that element's own role and depth. */
 export function oneLine(markdown, elements = []) {
-  const E = new Map((elements ?? []).map((e) => [e.element_index, e])), long = new Set((elements ?? []).flatMap((e) => [e.label, e.value]).filter((x) => typeof x === "string" && x.includes("\n")));
-  for (const x of long) for (const q of ['"', "("]) {
-    const start = q + x.slice(0, x.indexOf("\n") + 1);
-    for (let i = markdown.indexOf(start), n; i >= 0; i = markdown.indexOf(start, i + 1)) {
-      for (n = start.length - 1; n < x.length && markdown[i + 1 + n] === x[n]; n++);   // the tree may cut a long text
-      markdown = markdown.slice(0, i + 1) + x.slice(0, n).replace(/\s*\n\s*/g, " ") + markdown.slice(i + 1 + n);
+  const E = new Map((elements ?? []).map((e) => [e.element_index, e]));
+  let from = 0;   // read in the driver's own order: element by element, and in each its name, its value, its description. A search for a text finds the end of another one too (found by a property test, 2026-12-30)
+  for (const e of elements ?? []) {
+    const start = `${"  ".repeat(e.depth ?? 0)}- [${e.element_index}] ${e.role}`, at = markdown.startsWith(start, from) ? from : markdown.indexOf(`\n${start}`, from) + 1;
+    if (!at && !markdown.startsWith(start)) continue;
+    from = at + start.length;
+    for (const [open, x, close] of [[' "', e.label, '"'], [' = "', e.value, '"'], [" (", e.label, ")"]]) {
+      if (typeof x !== "string" || !markdown.startsWith(open, from)) continue;
+      const s = from + open.length;
+      let n = 0; while (n < x.length && markdown[s + n] === x[n]) n++;
+      const flat = x.slice(0, n).replace(/\s*\n\s*/g, " ");
+      if (flat !== x.slice(0, n)) markdown = markdown.slice(0, s) + flat + markdown.slice(s + n);
+      from = s + flat.length;
+      if (n < x.length || !markdown.startsWith(close, from)) break;   // the tree cut a long text
+      from += close.length;
     }
   }
   const out = [], whole = E.get(0)?.depth === 0;   // the driver lists every numbered element, from the window on (190 of 190, measured 2026-12-29)
@@ -568,7 +579,7 @@ export function compact(markdown, ui = false, cut = 160) {
 }
 
 /** A printed line, cut. The mask comes before the cut: a key cut in two no longer looks like a key. */
-const short = (line, cut) => { const l = mask(line, KNOWN); return l.length > cut ? `${l.slice(0, cut - 1)}…` : l; };
+const short = (line, cut) => { const l = noTags(mask(line, KNOWN)); return l.length > cut ? `${l.slice(0, cut - 1)}…` : l; };
 
 /** A long line as `find` and `wait` print it: cut at 160 characters, and around the match when the match lies past the
  *  cut, so the reader sees what was found. */
@@ -701,7 +712,24 @@ const EXPIRED = { effect: "refused", code: "snapshot_expired" };   // what the r
 function answered(tool, code, out, err = "") {
   const r = answerOf(out);
   if (code === 0 || r.text === undefined) return r;   // a refusal is an answer too
-  throw new (/daemon is not running on/.test(err) ? Gone : CantRun)(`cua-driver failed on ${tool}: ${(r.text || String(err)).trim().split("\n")[0] || `exit ${code}`}`);
+  const gone = /daemon is not running on/.test(err); if (!gone) fault(`the driver failed during ${tool}`);
+  throw new (gone ? Gone : CantRun)(`cua-driver failed on ${tool}: ${(r.text || String(err)).trim().split("\n")[0] || `exit ${code}`}`);
+}
+
+/** One line for each fault that the tool lived through, so that `doctor` can say how often: the time and what it was, never a
+ *  text of a page or an argument. The file keeps its last 200 lines. */
+function fault(what) {
+  const file = path.join(homeOf(), "faults.log");
+  try {
+    const had = existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").slice(-199) : [];
+    mkdirSync(homeOf(), { recursive: true }); writePrivate(file, `${[...had, `${new Date().toISOString()} ${what}`].join("\n").trim()}\n`);
+  } catch { /* a command does not fail because its fault could not be noted */ }
+}
+/** The faults of the last seven days, counted by kind, the most frequent first. */
+export function faultsOf(text = "", now = Date.now()) {
+  const n = new Map();
+  for (const l of text.split("\n")) { const m = /^(\S+Z) (.+)$/.exec(l); if (m && now - Date.parse(m[1]) < 7 * 86_400_000) n.set(m[2], (n.get(m[2]) ?? 0) + 1); }
+  return [...n].sort((a, b) => b[1] - a[1]).map(([what, times]) => `${what} (${times})`);
 }
 
 const ACTS = /^(?:click|set_value|type_text|press_key|scroll|launch_app)$/;   // the driver's tools that may bring the browser forward
@@ -711,7 +739,9 @@ let GUARD = null;   // the file into which this command's front guard writes tha
 function guarded() {
   if (!GUARD) return;
   const file = GUARD, t0 = Date.now(); GUARD = null;
-  while (Date.now() - t0 < 5000) { try { if (statSync(file).size) break; } catch { break; } sleep(0.02); }
+  let late = true;
+  while (Date.now() - t0 < 5000) { try { if (statSync(file).size) { late = false; break; } } catch { late = false; break; } sleep(0.02); }
+  if (late) fault("the front guard needed more than 5 s to start");
   rmSync(file, { force: true });
 }
 
@@ -722,7 +752,7 @@ function cua(tool, args, last = false) {   // last: a driver that is gone is not
   if (r.error) throw new CantRun(`cua-driver failed on ${tool}: ${r.error.message}`);
   try { return answered(tool, r.status, r.stdout, r.stderr); } catch (e) {
     if (!(e instanceof Gone) || last) throw e;
-    ensureDriver();
+    fault("the driver had ended and was started again"); ensureDriver();
     return args.snapshot_id ? EXPIRED : cua(tool, args, true);
   }
 }
@@ -740,7 +770,7 @@ function begin(tool, args) {
     if (got || !existsSync(`${file}.code`)) return got;
     const [code, out, err] = ["code", "out", "err"].map((x) => { const t = readFileSync(`${file}.${x}`, "utf8"); rmSync(`${file}.${x}`, { force: true }); return t; });
     SENT.delete(sent);
-    try { return (got = answered(tool, Number(code), out, err)); } catch (e) { if (!(e instanceof Gone)) throw e; ensureDriver(); return (got = EXPIRED); }
+    try { return (got = answered(tool, Number(code), out, err)); } catch (e) { if (!(e instanceof Gone)) throw e; fault("the driver had ended and was started again"); ensureDriver(); return (got = EXPIRED); }
   } };
   SENT.add(sent); return sent;
 }
@@ -753,6 +783,7 @@ function drain() {
     if (!SENT.size) return;
     nap(0.05);
   }
+  fault("a command ended before the driver had answered its action");
 }
 
 /** Starts the tool's own driver when it does not answer, without the drawn cursor, which costs 1.4 s an action. */
@@ -899,7 +930,7 @@ function answerClock() {
   let at = null, t0 = Date.now();
   return (answer, waited) => {
     if (answer) return (at ??= waited);
-    if ((Date.now() - t0) / 1000 >= PATIENCE) throw new CantRun(`cua-driver did not answer within ${PATIENCE} s, so it is not known whether the action was done: \`read\` the page before you try again`);
+    if ((Date.now() - t0) / 1000 >= PATIENCE) { fault(`the driver did not answer within ${PATIENCE} s`); throw new CantRun(`cua-driver did not answer within ${PATIENCE} s, so it is not known whether the action was done: \`read\` the page before you try again`); }
     return null;
   };
 }
@@ -997,12 +1028,13 @@ const KEYS = (n) => `cua-driver refuses a background key while the browser has $
 
 function printRaw(s, lines) {   // the tree as cua-driver gives it, whole, for a script that parses it
   const all = s.tree_markdown.split("\n"), from = Math.max(0, all.findIndex((l) => l.includes("AXWebArea")));
-  console.log([all[0], ...all.slice(from, from + lines)].join("\n"));
+  console.log(noTags([all[0], ...all.slice(from, from + lines)].join("\n")));
 }
 
 function head(t, s, lines = 25, ui = false) {
   const all = compact(s.tree_markdown, ui);
-  console.log(`page: ${titleOf(s)} (window ${t.window_id})`);
+  const host = barHostOf(s.tree_markdown);
+  console.log(`page: ${noTags(titleOf(s))} (window ${t.window_id})${host ? `, text from ${host}` : ""}`);   // whose words follow
   if (all.length) console.log(all.slice(0, lines).join("\n"));
   if (all.length > lines) console.log(`… ${all.length - lines} more lines: \`read ${all.length}\`, or \`find "<text>"\``);
   const cut = cutOf(s);
@@ -1056,6 +1088,7 @@ function doctor(kept, browser, json) {
     return bad.length ? fail(bad.map((c) => c.message).join("; "), bad.map((c) => c.hint).filter(Boolean).join("; ") || "cua-driver permissions grant") : pass(`${h.checks.length} driver checks pass (Accessibility, Screen Recording, the session)`);
   });
   else skip("driver health", true, "no cua-driver");
+  check("faults", false, () => { const f = path.join(homeOf(), "faults.log"), had = faultsOf(existsSync(f) ? readFileSync(f, "utf8") : ""); return pass(had.length ? `in the last 7 days the tool lived through: ${had.join("; ")}` : "none in the last 7 days"); });
   check("claims", false, () => pass(`windows, tabs and the lock are kept in ${CLAIMS}, the same for every shell`));
   check("e2e", false, () => {
     const dir = new URL("./docs/research/", import.meta.url).pathname, k = keyOf(APP);
@@ -1561,7 +1594,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     const most = Number(a ?? 10), seen = new Set(), lines = [];
     if (!(most >= 1 && most <= 100)) refuse("collect [1 to 100 screens]");
     if (opts.out) { mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true }); writePrivate(path.resolve(opts.out), ""); }   // a place that cannot be written is known before the first screen
-    const add = (x) => { for (const l of compact(x.tree_markdown, false, 0).map((y) => y.trim())) if (!seen.has(l)) { seen.add(l); lines.push(plain(mask(l, KNOWN))); } };
+    const add = (x) => { for (const l of compact(x.tree_markdown, false, 0).map((y) => y.trim())) if (!seen.has(l)) { seen.add(l); lines.push(noTags(plain(mask(l, KNOWN)))); } };
     add(s);
     let i = 0, none = 0;
     const ended = () => none >= 2 && endInSight(s) !== false;
@@ -1645,7 +1678,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     writePrivate(envFile, withEnv(existsSync(envFile) ? readFileSync(envFile, "utf8") : "", a, value));
     console.log(`${a} written to .env (${value.length} characters, not printed)`); process.exit(0);
   }
-  const holds = () => compact(s.tree_markdown, ui, 0).filter((l) => l.toLowerCase().includes(String(a).toLowerCase())).map((l) => around(mask(l.trim(), KNOWN), String(a)));   // the whole lines are searched; a long hit prints around the match
+  const holds = () => compact(s.tree_markdown, ui, 0).filter((l) => noTags(l).toLowerCase().includes(noTags(a).toLowerCase())).map((l) => around(noTags(mask(l.trim(), KNOWN)), noTags(a)));   // the whole lines are searched; a long hit prints around the match
   if (cmd === "wait") {   // bounded: 20 s unless told, never past 300
     const limit = Math.min(Number(b) || 20, 300);
     for (let waited = 0; ; waited += 2) {
@@ -1660,7 +1693,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   if (stale) console.log(STALE(stale));
   if (cmd === "find") { const hits = holds(); console.log(hits.length ? hits.slice(0, 20).join("\n") : `nothing on the page holds "${a}"${cutOf(s) ? `; ${cutOf(s)}` : ""}`); process.exit(hits.length ? 0 : 1); }
   if (cmd !== "read") { console.log(`unknown command "${cmd}"\n${USAGE}`); process.exit(1); }
-  if (flags.has("--json")) { console.log(JSON.stringify(maskAll({ page: titleOf(s), window: t.window_id, cut: cutOf(s), elements: elementsOf(s, ui) }, KNOWN))); process.exit(0); }
+  if (flags.has("--json")) { console.log(JSON.stringify(maskAll({ page: titleOf(s), window: t.window_id, cut: cutOf(s), elements: elementsOf(s, ui) }, KNOWN)).replace(/<(?=[/!?]?[A-Za-z])/g, "\\u003c")); process.exit(0); }
   if (flags.has("--raw")) printRaw(s, Number(a) || 60); else head(t, s, Number(a) || 60, ui);
 }
 

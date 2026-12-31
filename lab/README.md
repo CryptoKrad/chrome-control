@@ -11,6 +11,10 @@ What the measurements in [docs/research/background-2026-11-14.md](../docs/resear
 | `e2e.mjs [--app chrome\|brave] [--part page\|places\|sessions]` | Every command of the tool and a steps file, end to end, in a browser of its own. The parts can run side by side. Checks that no step keeps the browser in front, quits the browser with `quit`, deletes the profile, checks that a session's own tab stays on show until `close-tab`, and writes `docs/research/e2e-<date>-<app>.json`. A browser's row in the table gets its `measured` date only after this passes. `CHROME_CONTROL_E2E_PORT` serves the page on another port than 8799. |
 | `serve.mjs [port]` | Serves `site/`. A path under `/slow/<ms>/` is sent late. |
 | `bench.mjs [runs] [other chrome-control.mjs]` | How long each command takes (p50, p95) and how much it prints. |
+| `verify.mjs [--browser [app]] [--proofs "<part of a name>"]` | All checks in order, and one line that says what was checked. |
+| `differential.mjs [ref]` | The released version as the judge of this one, on made-up pages. Differences that are meant stand in it, each with its reason. |
+| `chaos.mjs [--app chrome\|brave] [rounds]` | Kills and stops the tool's own driver, races three commands and kills one, on `site/count.html`, which counts the presses that reached it. |
+| `review-items.mjs [base]` | The rules of `REVIEW.md` that a diff touches. |
 | `checklist.py` | Writes `docs/landscape/CHECKLIST.md` from its sources. |
 | `site/async.html`, `feed.html`, `signin.html`, `provider.html` | Late answers, a feed that loads as it scrolls, and a shop with a stand-in identity provider. |
 | `steps/lab.json` | The lab page as a steps file, for `run`. |
