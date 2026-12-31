@@ -12,7 +12,7 @@ import { isatty } from "node:tty";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { DAYS, approved, grant, grantsIn, revoke, signinKey } from "./approvals.mjs";
-import { SECRET_FIELD, guardOutput, mask, maskAll, plain, secretsIn, noTags } from "./secrets.mjs";
+import { SECRET_FIELD, guardOutput, mask, maskAll, plain, secretsIn, noTags, forms } from "./secrets.mjs";
 import { PROVIDERS, accountOf, handOver, ofProvider, startOf } from "./signin.mjs";
 import { hostOf, noticeOf, siteOf, turnOf, within } from "./sites.mjs";
 
@@ -325,13 +325,12 @@ const PRESSABLE = /actions=\[[^\]]*press[^\]]*\]\]$/;   // at the end of the lin
  *  holds the browser's menu bar, whose "New Tab" items are not the tab strip's button); null when none or several. The role is
  *  taken as printed or as the tree has it ("button", "AXButton"), and a label that ends "…" is a label's opening. */
 export function elementOf(markdown, label, role = "") {
-  if (label.includes("&lt;")) { const i = elementOf(markdown, label.replaceAll("&lt;", "<"), role); if (i !== null) return i; }   // a label copied from what `read` printed
-  const want = role.replace(/^AX/i, "").toLowerCase(), cut = label.length > 1 && label.endsWith("…") ? label.slice(0, -1) : null;
+  const want = role.replace(/^AX/i, "").toLowerCase(), cut = label.length > 1 && label.endsWith("…"), names = forms(cut ? label.slice(0, -1) : label);   // both forms at once: two elements that print the same are several
   const hits = withoutColumns(markdown).filter((l) => {
     const m = /^\s*- \[\d+\] AX(\w+)(.*)$/.exec(l);
     if (!m || (want && m[1].toLowerCase() !== want)) return false;
-    if (cut !== null) return m[2].startsWith(` "${cut}`) || (want !== "" && m[2].startsWith(` = "${cut}`));
-    return m[2].startsWith(` "${label}"`) || m[2].startsWith(` = "${label}"`);   // a combo box may show only its value; a text in its help or its description is not its name
+    if (cut) return names.some((n) => m[2].startsWith(` "${n}`) || (want !== "" && m[2].startsWith(` = "${n}`)));
+    return names.some((n) => m[2].startsWith(` "${n}"`) || m[2].startsWith(` = "${n}"`));   // a combo box may show only its value; a text in its help or its description is not its name
   });
   const one = hits.length === 1 ? hits : hits.filter((l) => PRESSABLE.test(l));   // a list option repeats its text in a child that cannot be pressed
   if (one.length === 1) return Number(/\[(\d+)\]/.exec(one[0])[1]);
@@ -394,14 +393,14 @@ export function withoutColumns(markdown) {
 export function rowOf(markdown, text) {
   const L = markdown.split("\n"), depth = (l) => l.search(/\S/), rows = [];
   L.forEach((l, i) => { if (/^\s*- \[\d+\] AXRow\b/.test(l)) { let j = i + 1; while (j < L.length && depth(L[j]) > depth(l)) j++; rows.push(L.slice(i, j)); } });
-  const hits = rows.filter((r) => r.some((l) => l.includes(`"${text}"`)));
+  const hits = rows.filter((r) => r.some((l) => forms(text).some((x) => l.includes(`"${x}"`))));
   return hits.length === 1 ? hits[0].join("\n") : null;
 }
 
 /** The tab strip's entry for a page title (Chrome labels a tab "<title> - Memory usage …" or "<title> - Inactive
  *  tab …"); null when none or several, so a tab is closed only by a title that is on one tab. */
 export function tabOf(markdown, title) {
-  const hits = stripOf(markdown).filter((x) => x.title === title);
+  const hits = stripOf(markdown).filter((x) => forms(title).includes(x.title));
   return hits.length === 1 ? hits[0].index : null;
 }
 
@@ -499,23 +498,27 @@ export function ignoredByGit(file) { return spawnSync("git", ["check-ignore", "-
 /** The tree with every element on one line. A text can span lines (an extension's button, a text area), and a page can
  *  write into one what looks like a line of the tree: a second address bar, a button with another button's number
  *  (measured 2026-12-29, Chrome 159). So with the driver's structured elements at hand, their texts are put on one line
- *  first, and then a numbered line counts only with the next higher number and that element's own role and depth. */
+ *  first, and then a numbered line counts only with the next higher number and that element's own role and depth. Only a
+ *  field's value keeps its line breaks: Chrome puts names and help texts on one line (measured 2026-12-30, Chrome 159). */
 export function oneLine(markdown, elements = []) {
   const E = new Map((elements ?? []).map((e) => [e.element_index, e]));
   let from = 0;   // read in the driver's own order: element by element, and in each its name, its value, its description. A search for a text finds the end of another one too (found by a property test, 2026-12-30)
   for (const e of elements ?? []) {
     const start = `${"  ".repeat(e.depth ?? 0)}- [${e.element_index}] ${e.role}`, at = markdown.startsWith(start, from) ? from : markdown.indexOf(`\n${start}`, from) + 1;
     if (!at && !markdown.startsWith(start)) continue;
-    from = at + start.length;
+    from = at + start.length; let cut = false;
     for (const [open, x, close] of [[' "', e.label, '"'], [' = "', e.value, '"'], [" (", e.label, ")"]]) {
-      if (typeof x !== "string" || !markdown.startsWith(open, from)) continue;
+      if (typeof x !== "string") continue;
+      if (!markdown.startsWith(open, from)) {   // after a text that the tree cut, the next one stands behind the cut's mark, on the same line
+        const p = cut ? markdown.indexOf(open + x.slice(0, 12), from) : -1; if (p < 0 || markdown.slice(from, p).includes("\n")) continue;
+        from = p;
+      }
       const s = from + open.length;
       let n = 0; while (n < x.length && markdown[s + n] === x[n]) n++;
       const flat = x.slice(0, n).replace(/\s*\n\s*/g, " ");
       if (flat !== x.slice(0, n)) markdown = markdown.slice(0, s) + flat + markdown.slice(s + n);
       from = s + flat.length;
-      if (n < x.length || !markdown.startsWith(close, from)) break;   // the tree cut a long text
-      from += close.length;
+      cut = n < x.length || !markdown.startsWith(close, from); if (!cut) from += close.length;
     }
   }
   const out = [], whole = E.get(0)?.depth === 0;   // the driver lists every numbered element, from the window on (190 of 190, measured 2026-12-29)
@@ -579,7 +582,7 @@ export function compact(markdown, ui = false, cut = 160) {
 }
 
 /** A printed line, cut. The mask comes before the cut: a key cut in two no longer looks like a key. */
-const short = (line, cut) => { const l = noTags(mask(line, KNOWN)); return l.length > cut ? `${l.slice(0, cut - 1)}…` : l; };
+const short = (line, cut) => { const l = mask(line, KNOWN); return l.length > cut ? `${l.slice(0, cut - 1)}…` : l; };
 
 /** A long line as `find` and `wait` print it: cut at 160 characters, and around the match when the match lies past the
  *  cut, so the reader sees what was found. */
@@ -712,7 +715,8 @@ const EXPIRED = { effect: "refused", code: "snapshot_expired" };   // what the r
 function answered(tool, code, out, err = "") {
   const r = answerOf(out);
   if (code === 0 || r.text === undefined) return r;   // a refusal is an answer too
-  const gone = /daemon is not running on/.test(err); if (!gone) fault(`the driver failed during ${tool}`);
+  const gone = /daemon is not running on/.test(err); if (!gone && ACTS.test(tool)) fault(`the driver failed during ${tool}`);   // a read may fail as a matter of course: a closed pop-up that macOS still lists
+ 
   throw new (gone ? Gone : CantRun)(`cua-driver failed on ${tool}: ${(r.text || String(err)).trim().split("\n")[0] || `exit ${code}`}`);
 }
 
@@ -1028,13 +1032,13 @@ const KEYS = (n) => `cua-driver refuses a background key while the browser has $
 
 function printRaw(s, lines) {   // the tree as cua-driver gives it, whole, for a script that parses it
   const all = s.tree_markdown.split("\n"), from = Math.max(0, all.findIndex((l) => l.includes("AXWebArea")));
-  console.log(noTags([all[0], ...all.slice(from, from + lines)].join("\n")));
+  console.log([all[0], ...all.slice(from, from + lines)].join("\n"));
 }
 
 function head(t, s, lines = 25, ui = false) {
   const all = compact(s.tree_markdown, ui);
   const host = barHostOf(s.tree_markdown);
-  console.log(`page: ${noTags(titleOf(s))} (window ${t.window_id})${host ? `, text from ${host}` : ""}`);   // whose words follow
+  console.log(`page: ${titleOf(s)} (window ${t.window_id})${host ? `, text from ${host}` : ""}`);   // whose words follow
   if (all.length) console.log(all.slice(0, lines).join("\n"));
   if (all.length > lines) console.log(`… ${all.length - lines} more lines: \`read ${all.length}\`, or \`find "<text>"\``);
   const cut = cutOf(s);
@@ -1345,7 +1349,7 @@ export function argsOf(argv) {
 }
 
 export function main(argv = process.argv.slice(2), { envFile = path.join(process.cwd(), ".env"), state = path.join(process.cwd(), ".local", "chrome-control.json") } = {}) {
-  guardOutput(KNOWN);
+  guardOutput(KNOWN, console, USAGE.match(/<[a-z][^<>\n]*>/g));
   process.on("uncaughtException", (e) => {   // one line, not a stack, and exit 5: a rule's refusal is never thrown, it is said with exit 1
     if (e instanceof OffDesktop) { console.log(e.message); process.exit(3); }
     console.log(e instanceof CantRun ? `cannot run here: ${e.message}` : `the tool failed: ${String(e.message).split("\n")[0]} (a fault of the tool or the machine, not a refusal)`);
@@ -1658,7 +1662,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     if (idx === null) { console.log(`no single tab titled "${a}"`); process.exit(1); }
     const closeAfter = () => { const L = s.tree_markdown.split("\n"), i = tabOf(s.tree_markdown, a); return i === null ? null : closeOf(L[L.indexOf(lineOf(s.tree_markdown, i)) + 1]); };
     if (closeAfter() === null) { press(idx); sleep(2); s = snapshot(t); }
-    if (titleOf(s) !== a) refuse(`"${a}" did not become the active tab; nothing closed`);
+    if (!forms(a).includes(titleOf(s))) refuse(`"${a}" did not become the active tab; nothing closed`);
     stayInside(s, "nothing closed");
     idx = closeAfter();
     if (idx === null) refuse(`no Close button on "${a}"`);
@@ -1678,7 +1682,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
     writePrivate(envFile, withEnv(existsSync(envFile) ? readFileSync(envFile, "utf8") : "", a, value));
     console.log(`${a} written to .env (${value.length} characters, not printed)`); process.exit(0);
   }
-  const holds = () => compact(s.tree_markdown, ui, 0).filter((l) => noTags(l).toLowerCase().includes(noTags(a).toLowerCase())).map((l) => around(noTags(mask(l.trim(), KNOWN)), noTags(a)));   // the whole lines are searched; a long hit prints around the match
+  const holds = () => compact(s.tree_markdown, ui, 0).flatMap((l) => { const x = forms(a).find((y) => l.toLowerCase().includes(y.toLowerCase())); return x === undefined ? [] : [around(mask(l.trim(), KNOWN), x)]; });   // the whole lines are searched; a long hit prints around the match
   if (cmd === "wait") {   // bounded: 20 s unless told, never past 300
     const limit = Math.min(Number(b) || 20, 300);
     for (let waited = 0; ; waited += 2) {
@@ -1693,7 +1697,7 @@ export function main(argv = process.argv.slice(2), { envFile = path.join(process
   if (stale) console.log(STALE(stale));
   if (cmd === "find") { const hits = holds(); console.log(hits.length ? hits.slice(0, 20).join("\n") : `nothing on the page holds "${a}"${cutOf(s) ? `; ${cutOf(s)}` : ""}`); process.exit(hits.length ? 0 : 1); }
   if (cmd !== "read") { console.log(`unknown command "${cmd}"\n${USAGE}`); process.exit(1); }
-  if (flags.has("--json")) { console.log(JSON.stringify(maskAll({ page: titleOf(s), window: t.window_id, cut: cutOf(s), elements: elementsOf(s, ui) }, KNOWN)).replace(/<(?=[/!?]?[A-Za-z])/g, "\\u003c")); process.exit(0); }
+  if (flags.has("--json")) { console.log(JSON.stringify(maskAll({ page: titleOf(s), window: t.window_id, cut: cutOf(s), elements: elementsOf(s, ui) }, KNOWN)).replaceAll("<", "\\u003c")); process.exit(0); }
   if (flags.has("--raw")) printRaw(s, Number(a) || 60); else head(t, s, Number(a) || 60, ui);
 }
 

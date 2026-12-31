@@ -28,7 +28,7 @@ MUTATIONS = [
     ("compact: a label's text stays before its field", "=== open.length) out.pop();", "=== open.length) out.length;"),
     ("compact: the browser's menus are printed", "!page.has(i + 1) && !/AXMenu/.test(l))", "!page.has(i + 1))"),
     ("elementOf: the role is asked as typed", "m[1].toLowerCase() !== want", 'm[1] !== role.replace(/^AX/, "")'),
-    ("elementOf: a cut label matches nothing", "if (cut !== null) return", "if (cut === undefined) return"),
+    ("elementOf: a cut label matches nothing", "if (cut) return names", "if (false) return names"),
     ("elementOf: a label on several lines is pressed", "if (one.length === 1) return Number(", "if (one.length >= 1) return Number("),
     ("oneLine: a two-line label stays on two lines", "else out[out.length - 1] += ` ${l.trim()}`;", "else out.push(l);"),
     ("changed: a line twice counts once", "if (n) had.set(l.trim(), n - 1); return !n;", "return !n;"),
@@ -52,7 +52,7 @@ MUTATIONS = [
     ("TAB_NOTE: high memory usage stays in the title", "(?:High memory|Memory) usage", "Memory usage"),
     ("TAB_NOTE: a network error stays in the title", "|Network error)$/", ")$/"),
     ('NOTES: high memory usage is not a note', '(?:High memory|Memory) usage', 'Memory usage'),
-    ('tabOf: a tab with no note is not found', 'filter((x) => x.title === title)', 'filter((x) => false && x.title === title)'),
+    ('tabOf: a tab with no note is not found', 'filter((x) => forms(title).includes(x.title))', 'filter((x) => false)'),
     ("ofProfile: a window whose name ends in the profile's name in brackets is taken (the 0.4.1 rule)", "return title.slice(i + end.length + 3) === shown;", "return title.slice(i + end.length + 3) === shown || title.endsWith(`(${shown})`);"),
     ("shownName: the full name is asked before the given name", "e?.gaia_given_name || e?.gaia_name", "e?.gaia_name || e?.gaia_given_name"),
     ("shownName: a given name that is the profile's name shows twice", "if (gaia.toLowerCase() === local.toLowerCase()) return gaia;", ""),
@@ -113,7 +113,7 @@ MUTATIONS = [
     ("Brave's names are not put in quotes", 'labelled(oneLine(answer.tree_markdown ?? "", answer.elements), answer.elements);', 'oneLine(answer.tree_markdown ?? "", answer.elements);'),
     # whole lines and cut walks (CC-4, CC-13)
     ("find and wait search cut lines", "compact(s.tree_markdown, ui, 0)", "compact(s.tree_markdown, ui)"),
-    ("read --raw cuts each line", 'console.log(noTags([all[0], ...all.slice(from, from + lines)].join("\\n")));', 'console.log(noTags([all[0], ...all.slice(from, from + lines)].map((l) => l.slice(0, 180)).join("\\n")));'),
+    ("read --raw cuts each line", 'console.log([all[0], ...all.slice(from, from + lines)].join("\\n"));', 'console.log([all[0], ...all.slice(from, from + lines)].map((l) => l.slice(0, 180)).join("\\n"));'),
     ("a cut walk is not said", "if (n) return `read the first ${n} elements", "if (false) return `read the first ${n} elements"),
     ("findTab: only the kept window is asked", "for (const w of [...windows.filter((x) => x.id === win), ...windows.filter((x) => x.id !== win)]) {", "for (const w of [...windows.filter((x) => x.id === win)]) {"),
     ("findTab: the first tab is place 0", "if (at >= 0) return { win: w.id, index: at + 1 };", "if (at >= 0) return { win: w.id, index: at };"),
@@ -131,12 +131,12 @@ MUTATIONS = [
     ("a covered window is raised after its tab is shown", 'const hid = cmd === "open" ? null : hiddenOf(t), raised = hid === "covered" && raiseWindow();\n  let s = myTab ? enter() : cmd === "signin" || cmd === "shot" ? noDebugging(readTree(t)) : snapshot(t), stale = staleOf(s.tree_markdown);', 'let s = myTab ? enter() : cmd === "signin" || cmd === "shot" ? noDebugging(readTree(t)) : snapshot(t), stale = staleOf(s.tree_markdown);\n  const hid = cmd === "open" ? null : hiddenOf(t), raised = hid === "covered" && raiseWindow();'),
     ("a raised window is not asked again", "const hidden = raised ? hiddenOf(t) : hid,", "const hidden = raised ? null : hid,"),
     ("raise: a window that is not there is raised", 'if (ObjC.unwrap(w.valueForKey("id")) === undefined) return "no such window"; ', ""),
-    ("mask: output is not guarded", "  guardOutput(KNOWN);\n", ""),
+    ("mask: output is not guarded", "  guardOutput(KNOWN, console, USAGE.match(/<[a-z][^<>\\n]*>/g));\n", ""),
     ("mask: a known key format is printed", "for (const re of KEY_FORMATS) t = t.replace(re, hidden);", "", "secrets.mjs"),
     ('mask: a key told by its label is printed', 'for (const k of secretsIn(s.tree_markdown, s.elements)) KNOWN.add(k);', ''),
     ("mask: a token in an address is printed", "return t.replace(IN_ADDRESS,", "return t; t.replace(IN_ADDRESS,", "secrets.mjs"),
-    ("mask: a line is cut before it is masked", "const l = noTags(mask(line, KNOWN)); return l.length > cut", "const l = noTags(line); return l.length > cut"),
-    ("mask: a hit is cut before it is masked", "around(noTags(mask(l.trim(), KNOWN)), noTags(a))", "around(noTags(l.trim()), noTags(a))"),
+    ("mask: a line is cut before it is masked", "const l = mask(line, KNOWN); return l.length > cut", "const l = line; return l.length > cut"),
+    ("mask: a hit is cut before it is masked", "around(mask(l.trim(), KNOWN), x)", "around(l.trim(), x)"),
     ("mask: a receipt holds a key", "JSON.stringify(maskAll(receipt), null, 1)", "JSON.stringify(receipt, null, 1)"),
     ("key-to-env: a key goes into a file that git would commit", "if (!ignoredByGit(envFile)) refuse(", "if (false) refuse("),
     ('private files: an old file keeps its mode', 'export function writePrivate(file, text) { if (existsSync(file)) chmodSync(file, 0o600);', 'export function writePrivate(file, text) {'),
@@ -182,7 +182,7 @@ MUTATIONS = [
     ("places: any page is read", 'if (cmd !== "open" && cmd !== "close-tab") stayInside(s);', ""),
     ("settle: a page that answers with the same text is waited for", "worked && !now.changed)", "false)"),
     ('hostile: a text with line breaks makes lines', '(i > last && e?.role === m[3] && e.depth * 2 === m[1].length)', 'true'),
-    ('hostile: only the numbers are compared, not the text', 'if (typeof x !== "string" || !markdown.startsWith(open, from)) continue;', 'continue;'),
+    ('hostile: only the numbers are compared, not the text', 'if (typeof x !== "string") continue;', 'continue;'),
     ('hostile: the page can hold the address bar', 'const m = page.has(i) ? null : /^\\s*- (?:\\[\\d+\\] )?AXTextField "Address', 'const m = /AXTextField "Address'),
     ('elementOf: a number inside a text is taken', 'const m = /^\\s*- \\[\\d+\\] AX(\\w+)(.*)$/.exec(l);', 'const m = /\\[\\d+\\] AX(\\w+)(.*)$/.exec(l);'),
     ('elementOf: a lone … is any element', 'label.length > 1 && label.endsWith("…")', 'label.endsWith("…")'),
@@ -226,12 +226,16 @@ MUTATIONS = [
     ("a driver that ended is not started again for an action", "if (!(e instanceof Gone)) throw e; fault(\"the driver had ended and was started again\"); ensureDriver(); return (got = EXPIRED);", "throw e;"),
     ("an old reference is sent to a new driver", "return args.snapshot_id ? EXPIRED : cua(tool, args, true);", "return cua(tool, args, true);"),
     ("the shared driver is used", '"--socket", DRIVER], { encoding: "utf8"', '], { encoding: "utf8"'),
-    ("page text can hold a tag", 'const short = (line, cut) => { const l = noTags(mask(line, KNOWN));', 'const short = (line, cut) => { const l = mask(line, KNOWN);'),
-    ("find prints a tag", "around(noTags(mask(l.trim(), KNOWN)), noTags(a))", "around(mask(l.trim(), KNOWN), a)"),
-    ("read --raw prints a tag", 'console.log(noTags([all[0], ...all.slice(from, from + lines)].join("\\n")));', 'console.log([all[0], ...all.slice(from, from + lines)].join("\\n"));'),
-    ("a page's title holds a tag", "console.log(`page: ${noTags(titleOf(s))}", "console.log(`page: ${titleOf(s)}"),
+    ("page text can hold a tag", "noTags(plain(mask(x, known)), own)", "plain(mask(x, known))", "secrets.mjs"),
+    ("an invisible letter carries a tag past the guard", "noTags(plain(mask(x, known)), own)", "plain(noTags(mask(x, known), own))", "secrets.mjs"),
+    ("a key with a tag's sign is not known any more", "noTags(plain(mask(x, known)), own)", "plain(mask(noTags(x, own), known))", "secrets.mjs"),
+    ("the tool's own <text> is changed", "own.some((o) => all.startsWith(o, at))", "false", "secrets.mjs"),
+    ("read --json holds a tag's sign", '.replaceAll("<", "\\\\u003c")', ""),
+    ("a row's text copied from a print is not found", "forms(text).some((x) => l.includes(`\"${x}\"`))", "l.includes(`\"${text}\"`)"),
+    ("two buttons that print the same are one", "names = forms(cut ? label.slice(0, -1) : label);", "names = [cut ? label.slice(0, -1) : label];"),
+    ("a name that the tree cut hides what follows", "const p = cut ? markdown.indexOf(open + x.slice(0, 12), from) : -1;", "const p = -1;"),
+    ("a read that fails counts as a fault", "if (!gone && ACTS.test(tool)) fault(", "if (!gone) fault("),
     ("page text does not say whose it is", "${host ? `, text from ${host}` : \"\"}", ""),
-    ("a label copied from a print is not found", 'if (label.includes("&lt;")) {', "if (false) {"),
     ("the mark of a button is read from a page's text", r"const PRESSABLE = /actions=\[[^\]]*press[^\]]*\]\]$/;", r"const PRESSABLE = /actions=\[[^\]]*press/;"),
     ("a text's line break stays when nothing gets shorter", "if (flat !== x.slice(0, n)) markdown", "if (flat.length < n) markdown"),
     ("the driver's texts are not read in their order", "from += close.length;", "from = at + start.length;"),
@@ -239,7 +243,7 @@ MUTATIONS = [
     ("a driver that died in the middle counts as gone", "const gone = /daemon is not running on/.test(err);", "const gone = true;"),
     ("a fault is not noted for a read", 'fault("the driver had ended and was started again"); ensureDriver();\n', 'ensureDriver();\n'),
     ("a fault is not noted for an action", 'fault("the driver had ended and was started again"); ensureDriver(); return', 'ensureDriver(); return'),
-    ("a driver that dies in the middle is not noted", "if (!gone) fault(`the driver failed during ${tool}`);", ""),
+    ("a driver that dies in the middle is not noted", "if (!gone && ACTS.test(tool)) fault(`the driver failed during ${tool}`);", ""),
     ("old faults are counted", "now - Date.parse(m[1]) < 7 * 86_400_000", "true"),
 ]
 
@@ -269,11 +273,14 @@ def fails(file, old, new):
 old = [m[0] for m in MUTATIONS if source[(*m, SRC)[3]].count(m[1]) != 1]
 if old:   # known in a moment, not after an hour
     sys.exit("these proofs name a text that is not in the code exactly once, so they prove nothing: " + "; ".join(old))
+only = [w for w in sys.argv[1:] if w != "--check"]   # words: run the proofs whose name holds one of them
+none = [w for w in only if not any(w in m[0] for m in MUTATIONS)]
+if none:   # nothing taken out is nothing proved
+    sys.exit("no proof has a name with: " + ", ".join(none))
 if "--check" in sys.argv:
     print(f"{len(MUTATIONS)} proofs, each names one text of the code"); sys.exit(0)
 if fails(SRC, "", ""):   # in a copy like every proof's: a test that fails there for another reason would "catch" everything
     sys.exit("the tests fail before any guard is removed: fix that first")
-only = sys.argv[1:]   # words: run the proofs whose name holds one of them
 MUTATIONS = [m for m in MUTATIONS if not only or any(w in m[0] for w in only)]
 missed = 0
 with ThreadPoolExecutor(max_workers=max(2, (os.cpu_count() or 4) // 2)) as pool:

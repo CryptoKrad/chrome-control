@@ -149,7 +149,7 @@ test("a tab is closed only by a title on one tab, and only once it is the active
   assert.equal(tabOf(strip, "Overview"), 736);   // not "Overview of reports"
   assert.equal(tabOf(strip, "Notes"), null);   // two tabs of one title: neither is closed
   assert.equal(tabOf(strip, "Mail"), null);
-  assert.match(src, /if \(titleOf\(s\) !== a\) refuse\(/);
+  assert.match(src, /if \(!forms\(a\)\.includes\(titleOf\(s\)\)\) refuse\(/);
   assert.equal(tabOf('  - [9] AXWebArea "P"\n    - [10] AXRadioButton "Mail" [actions=[press]]', "Mail"), null, "a radio button of the page is no tab");
 });
 

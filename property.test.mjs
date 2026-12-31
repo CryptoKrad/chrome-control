@@ -40,7 +40,7 @@ always("a label finds an element of the page with that very name and role, or no
   assert.ok(same.length === 1 || (can.length === 1 ? can[0][1] === i : /Button|Link/.test(r)), `${same.length} elements have that name, and ${i} was taken`);
 });
 
-always("no part of a key is printed, wherever it stands in a page and in a line", 4000, (g) => { const key = keyOf(g); return { key, rows: page(g, (h) => `${chars(h, `${az}     `, h.int(200))} ${h.int(2) ? key : nasty(h)} ${chars(h, `${az}  `, h.int(30))}`) }; }, ({ key, rows }) => {
+always("no part of a key is printed, wherever it stands in a page and in a line", 4000, (g) => { const key = keyOf(g); return { key, rows: page(g, (h) => `${chars(h, `${az}     `, h.int(200))} ${h.int(2) ? key : nasty(h)} ${chars(h, `${az}  `, h.int(30))}`, false) }; }, ({ key, rows }) => {
   const a = answer(rows), tree = treeOf(a), known = secretsIn(tree, a.elements);
   const cut = [...compact(tree), ...compact(tree, true)];
   for (const l of cut) assert.ok(l.length <= 160, `${l.length} characters`);

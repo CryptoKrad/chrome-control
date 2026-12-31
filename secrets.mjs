@@ -88,10 +88,13 @@ export const maskAll = (x, known = []) => (typeof x === "string" ? mask(x, known
 export const plain = (text) => text.replace(/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?)/g, "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]|\udb40[\udc00-\udc7f]/g, "");
 
 /** Page text in which nothing looks like a tag. A page can write `</tool_result>` or `<system-reminder>` into its text, and an
- *  agent reads what this tool prints between tags of that kind (platform.claude.com, "Handle async tool output safely"). */
-export const noTags = (text) => String(text).replace(/<(?=[/!?]?[A-Za-z])/g, "&lt;");
+ *  agent reads what this tool prints between tags of that kind (platform.claude.com, "Handle async tool output safely").
+ *  It goes last: an invisible letter that is taken out later would close the tag again. `own`: the tool's own `<text>`. */
+export const noTags = (text, own = []) => String(text).replace(/<(?=[/!?]?[A-Za-z])/g, (x, at, all) => (own.some((o) => all.startsWith(o, at)) ? x : "&lt;"));
+/** A text as it may have been copied from what this tool printed: as it is, and with the tags' sign put back. */
+export const forms = (text) => [...new Set([text, String(text).replaceAll("&lt;", "<")])];
 
-/** Every line this process prints goes through the mask, so a new command cannot forget it. */
-export function guardOutput(known, target = console) {
-  for (const name of ["log", "error", "warn", "info"]) { const out = target[name].bind(target); target[name] = (...a) => out(...a.map((x) => (typeof x === "string" ? plain(mask(x, known)) : x))); }
+/** Every line this process prints goes through here: no key, nothing invisible, no tag. So a new command cannot forget it. */
+export function guardOutput(known, target = console, own = []) {
+  for (const name of ["log", "error", "warn", "info"]) { const out = target[name].bind(target); target[name] = (...a) => out(...a.map((x) => (typeof x === "string" ? noTags(plain(mask(x, known)), own) : x))); }
 }
