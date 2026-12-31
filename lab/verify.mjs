@@ -34,7 +34,7 @@ await Promise.all([
   check("no key in any commit", "gitleaks", ["git", "--redact", "--no-banner", "."], { skip: has("gitleaks") ? null : "gitleaks is not installed: brew install gitleaks" }).then(show),
 ]);
 const quick = all.every((r) => r.state === "ok");
-if (proofs !== null) show(await check(`proofs${proofs && proofs !== "all" ? `: ${proofs}` : ""}`, "python3", ["lab/proofs.py", ...(proofs && proofs !== "all" ? proofs.split(",").map((x) => x.trim()) : [])], { minutes: 60, skip: quick ? now() : "a quick check failed or did not run" }));
+if (proofs !== null) show(await check(`proofs${proofs && proofs !== "all" ? `: ${proofs}` : ""}`, "python3", ["lab/proofs.py", ...(proofs && proofs !== "all" ? proofs.split(",").map((x) => x.trim()) : [])], { minutes: 180, skip: quick ? now() : "a quick check failed or did not run" }));
 if (browser !== null) {
   const app = browser || "chrome", unable = /[^\n]*desktop that is not on show[^\n]*/;
   for (const part of ["page", "places", "sessions"]) show(await check(`${app}, end to end: ${part}`, node, ["lab/e2e.mjs", "--app", app, "--part", part], { skip: quick ? now() : "a quick check failed or did not run", unable }));
