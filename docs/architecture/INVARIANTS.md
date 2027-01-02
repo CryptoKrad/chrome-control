@@ -12,4 +12,6 @@ These rules come before every feature. A change that breaks one is wrong, whatev
 | One command at a time acts in one browser, and a dead one does not keep it. | Two commands would type into each other's page. | "a lock whose holder died is taken by one process at a time", `docs/architecture/formal/Lock.tla` |
 | "The end" of a feed is said only at the end. | The agent would take a part for the whole. | `lab/e2e.mjs`, part `places`: 40 posts of 40 |
 | The person's app stays in front. | The tool works while somebody else works. | `lab/e2e.mjs`: no step keeps the browser in front for more than 0.4 s |
+| No button of a site is blocked for its name. | The owner decided it on 2027-01-02: the tool does the whole job and reports. | "no button of a site is blocked, whatever it is called" |
+| A file that holds keys does not go to a page, and the names in a file dialog are not printed. | Both are the person's, not the page's. | "a file that holds keys is not given to a page", "the file dialog's names are in no read" |
 | A password, a passkey, a code and a permission are the person's. | They are the proof that a person is there. | "no key goes into a secret field, by its name or by the focus" |

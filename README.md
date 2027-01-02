@@ -4,6 +4,7 @@ Eyes, ears and hands for Claude, or any other agent, in the places outside the c
 
 - **It reads** a page as short lines, so a look costs few tokens. It collects a long feed without repeats.
 - **It acts** by exact label: press, fill, type, scroll, open. After each action it prints only what changed.
+- **It moves files.** It attaches a file to a page, and it saves a download where you want it.
 - **It repeats** a process of many steps as one command (`run`).
 - **It keeps sessions apart.** Several Claude sessions work at once, each in its own window, tab or browser.
 - **It stops for you** at a password, a passkey, a code or a permission. An SSO sign-in runs only when you approved that site and that account.
@@ -53,7 +54,7 @@ Every line of that table was measured. The readings are in [docs/research/backgr
 | Your screen | It works behind the app in front. One case brings Chrome forward: `open` in your own Chrome with several windows, when the new tab page's search box is not there. | Actions "run in a visible Chrome window in real time". |
 | What it sees | The page's accessibility tree, as short text lines. | The page, its DOM, the console, screenshots and GIF recordings. |
 | Who decides each step | You or your agent, by exact label. A label it can't find once is refused, never guessed. | The model, on the page as it sees it. |
-| Guard rails | It stops at password and passkey prompts, won't fill secret fields, won't act in a page Chrome has paused, and never presses the browser's own window controls by a page command. It has no purchase or sign-up flow of its own; a step file presses only the labels you wrote. | Per-site permissions. Some actions, such as purchases and account creation, are refused in every mode. |
+| Guard rails | It stops at password and passkey prompts, won't fill secret fields, won't act in a page Chrome has paused, and never presses the browser's own window controls by a page command. It blocks no button of a site: Post, Send, Buy and Delete are pressed when you or your agent name them. | Per-site permissions. Some actions, such as purchases and account creation, are refused in every mode. |
 
 The Claude in Chrome column quotes Anthropic's own pages, read on 2026-11-14. The quotes are in [docs/research](docs/research/claude-in-chrome-2026-11-14.md).
 
@@ -141,6 +142,8 @@ Its profile lives in `~/.chrome-control/browsers/work`. Sign in to what the agen
 | `fill "<label>" <text> [role]` | Set a field's value. The page gets `input` and `change` events. |
 | `type "<label>" <text> [role]` | Type with real key events. |
 | `key <name> ["<label>"]` | Press `return`, `tab`, `escape`, an arrow, or a chord such as `cmd+a`. |
+| `attach "<label>" <file> [more files]` | Give files to the page. A text box gets them as a paste, and your clipboard goes back as it was. A button opens the file dialog, and the tool chooses the files there, behind your app. Files that hold keys are refused. `attach --cancel` closes a dialog that was left open. |
+| `download "<label>" <folder/ or file> [role]` | Press that link or button, wait until the file is whole, and put it there, never over another file. |
 | `click <x> <y>` | Click a pixel of the window's capture, for something with no label. |
 | `open <url>` | Open the address in a new tab of the kept window, in the background. With a kept tab, load it in that tab. |
 | `close-tab ["<title>"]` | Close the one tab with that title. With a kept tab, take no title: close that tab, then show the tab the window showed before it. |
@@ -195,7 +198,7 @@ chrome-control run lab/steps/lab.json --var site=http://127.0.0.1:8799/ --check 
 chrome-control run lab/steps/lab.json --var site=http://127.0.0.1:8799/ --receipt .local/runs/lab.json
 ```
 
-- The verbs are `open`, `wait`, `press`, `fill`, `type`, `key`, `scroll`, `collect`, `shot`, `read` and `assert`. `assert "<text>"` is a `find` that must hold: when the page does not hold the text, the run stops with exit 6. The flags `--ui`, `--json` and `--raw` may follow a step's arguments; no other flag can.
+- The verbs are `open`, `wait`, `press`, `fill`, `type`, `key`, `attach`, `download`, `scroll`, `collect`, `shot`, `read` and `assert`. `assert "<text>"` is a `find` that must hold: when the page does not hold the text, the run stops with exit 6. The flags `--ui`, `--json` and `--raw` may follow a step's arguments; no other flag can.
 - `{name}` puts in a variable. Each variable is declared in `vars` with a pattern, and its value comes from `--var name=value`. A value that does not match its pattern, a variable that is not declared, and a variable named like a secret (password, token, key, secret, PIN) refuse the file before any step runs.
 - `fill` or `type` into a field labelled like a secret refuses the file with exit 2. `open` takes only an http or https address. A `wait` is at most 300 seconds.
 - At a password or passkey prompt the run stops with exit 2 and prints `run <file> --from <step>`, for when you have signed in. It never waits for you and never retries.
@@ -261,7 +264,8 @@ About 1 second of each action is cua-driver's own wait. The tool waits for that 
 - **Extensions: buttons only.** `read --ui` lists a pinned extension's toolbar button and `press "<its label>" --ui` presses it. What opens next, a popup or a bubble, did not show in the window's tree when measured, so the tool cannot work inside it.
 - **An empty password field with a plain label** cannot be told from a text field on cua-driver 0.24.0. Labels that read like a secret, and a field that holds bullets, are refused.
 - **It never opens a window in your own Chrome.** Every way measured brought Chrome to the front. Open the window yourself, once, or use `launch`.
-- **No page internals.** It has no access to the DOM, JavaScript, the console or the network, and it cannot attach a file or name a download folder.
+- **No page internals.** It has no access to the DOM, JavaScript, the console or the network.
+- **Files.** The file dialog needs the Accessibility permission for your terminal too, and it has to show its files as a list. It lists no hidden folder, so a file from one, such as `/tmp`, gets a copy in `~/chrome-control-files` for a day. In your own Chrome, the browser asks once per site whether it may download several files: that answer is yours (exit 2). Your own Brave also asks where to save each file, until you switch that off in its settings. In the tool's own browsers it does not ask.
 - **SSO sign-in was tried only on the lab's stand-in provider**, not yet on Google's or Microsoft's own pages.
 - **A window on a desktop that is not on show cannot be read**, for example while another app is in full screen. macOS gives no content for it. The tool stops with exit 3 and says so.
 - **cua-driver 0.24.0 can end by itself**, rarely, with "Too many open files" (once in about 45 page openings on a busy Mac, 2026-12-29). The tool starts it again and carries on: nothing had been sent at that moment, and the element is looked up anew.

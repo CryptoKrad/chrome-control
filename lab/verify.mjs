@@ -37,7 +37,7 @@ const quick = all.every((r) => r.state === "ok");
 if (proofs !== null) show(await check(`proofs${proofs && proofs !== "all" ? `: ${proofs}` : ""}`, "python3", ["lab/proofs.py", ...(proofs && proofs !== "all" ? proofs.split(",").map((x) => x.trim()) : [])], { minutes: 180, skip: quick ? now() : "a quick check failed or did not run" }));
 if (browser !== null) {
   const app = browser || "chrome", unable = /[^\n]*desktop that is not on show[^\n]*/;
-  for (const part of ["page", "places", "sessions"]) show(await check(`${app}, end to end: ${part}`, node, ["lab/e2e.mjs", "--app", app, "--part", part], { skip: quick ? now() : "a quick check failed or did not run", unable }));
+  for (const part of ["page", "places", "sessions", "files"]) show(await check(`${app}, end to end: ${part}`, node, ["lab/e2e.mjs", "--app", app, "--part", part], { skip: quick ? now() : "a quick check failed or did not run", unable }));
   show(await check(`${app}, faults on purpose`, node, ["lab/chaos.mjs", "--app", app], { skip: quick ? now() : "a quick check failed or did not run", unable }));
 } else show({ name: "a real browser", state: "not run", why: "add --browser" });
 

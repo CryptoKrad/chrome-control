@@ -35,7 +35,7 @@ test("a listed site is warned about once a session, its actions keep a pace that
   writeFileSync(path.join(dir, "next-X"), String(now + 9e9)); assert.ok(turnOf(x, dir, now) <= 60, "a wrong clock never holds a command for long");
   assert.equal(noticeOf(x, dir, "s", now) !== null, true); assert.equal(noticeOf(x, dir, "s", now + 1000), null); assert.notEqual(noticeOf(x, dir, "s", now + 13 * 3600_000), null);
   const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
-  assert.match(src, /visit\(cmd === "open" \? a : addressOf\(s\), \["press", "fill", "type", "key", "click", "open", "scroll", "collect", "signin"\]\.includes\(cmd\)\)/);
+  assert.match(src, /visit\(cmd === "open" \? a : addressOf\(s\), \["press", "fill", "type", "key", "click", "open", "scroll", "collect", "signin", "attach", "download"\]\.includes\(cmd\)\)/);
   assert.match(src, /visit\(b\);\n\s+process\.exit\(goTo\(/, "`tab` takes its turn too"); assert.match(src, /if \(b\) visit\(b\);\n\s+guardFront\(APP\.bundle, before, /, "and `launch`");
   assert.match(src, /finally \{ done\(\); \}\n\s+sleep\(turn\)/, "the clock is free again before the wait");
   assert.notEqual(noticeOf(x, dir, "a/".repeat(200), now), null, "a long folder path is no file name");
@@ -219,6 +219,6 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))`, process.execPath, T
 test("doctor's last end-to-end run: the newest day, and each part of it that has no receipt", () => {
   const f = (d, x) => `e2e-2026-${d}-${x}.json`;
   assert.deepEqual(lastRun([f("12-08", "chrome"), f("12-29", "brave-page")], "chrome"), { day: "2026-12-08", missing: [] }, "a whole run in one file");
-  assert.deepEqual(lastRun([f("12-08", "chrome"), f("12-29", "chrome-page"), f("12-29", "chrome-sessions")], "chrome"), { day: "2026-12-29", missing: ["places"] });
+  assert.deepEqual(lastRun([f("12-08", "chrome"), f("12-29", "chrome-page"), f("12-29", "chrome-sessions")], "chrome"), { day: "2026-12-29", missing: ["places", "files"] });
   assert.deepEqual(lastRun(["readme.md"], "chrome"), { day: null, missing: [] });
 });

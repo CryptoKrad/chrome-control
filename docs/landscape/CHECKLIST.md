@@ -2,10 +2,10 @@
 
 What a tool of this kind can do, whether chrome-control does it, and what proves it. It is made by `python3 lab/checklist.py` from `capabilities.json`, `ours.json` and the 22 folders here; edit those, not this page.
 
-- **have** (24): built, with a test or an end-to-end step that fails without it.
+- **have** (26): built, with a test or an end-to-end step that fails without it.
 - **part** (14): the note says what is missing.
-- **build** (7): not there yet, and worth building.
-- **declined** (7): left out on purpose, with the reason.
+- **build** (4): not there yet, and worth building.
+- **declined** (8): left out on purpose, with the reason.
 
 "Others" counts the 22 tools that were read on 2026-12-29: how many have it, and how many have a part of it.
 
@@ -34,8 +34,8 @@ What a tool of this kind can do, whether chrome-control does it, and what proves
 | `act.select` | Choose an option of a list, checkbox or radio button | **part** | 14, part 5 | A checkbox or a radio button is pressed by its label. Native lists were worked by hand only (docs/recipes.md). |  |
 | `act.pointer` | Hover, drag, double-click, or click by coordinates | **part** | 12, part 8 | `click x y`. No hover, drag or double click. |  |
 | `act.scroll` | Scroll the page or one element | **part** | 18, part 2 | `scroll` turns the wheel over the page. Not over one inner area. | scroll brings new lines |
-| `act.upload` | Attach a file to a page | **build** | 16, part 2 | The file dialog belongs to another process. It needs its own measurement, and a refusal of files that look like credentials. |  |
-| `act.download` | Save a download to a named folder | **build** | 8, part 9 | Pressing a download link works. Naming the folder and waiting for the file do not exist. |  |
+| `act.upload` | Attach a file to a page | **have** | 16, part 2 | `attach`: a paste into a text box, or the file dialog behind the app in front. Files that hold keys are refused. | attach gives a text box a pasted file, and a button its file through the dialog |
+| `act.download` | Save a download to a named folder | **have** | 8, part 9 | `download`: waits for the whole file, and never writes over another one. | download waits for the whole file and puts it where it was asked, never over another |
 | `act.dialog` | Answer a page's alert, confirm or prompt | **part** | 10, part 6 | A dialog's text is read and its buttons are pressed by label. `alert` and `confirm` were not measured. |  |
 | `act.script` | Run JavaScript in the page | **declined** | 17, part 1 | Script in a signed-in page can do anything that the account can. If the DevTools engine comes, this needs an approval of its own. |  |
 
@@ -81,7 +81,7 @@ What a tool of this kind can do, whether chrome-control does it, and what proves
 | --- | --- | --- | --- | --- | --- |
 | `safe.approve` | Ask an administrator before a site or an action is allowed | **part** | 2, part 14 | For each SSO sign-in: site, provider, account, with an end date. Not for other actions. | an approval is one exact sign-in, for a time, typed by a person |
 | `safe.domains` | Limit the session to a list of domains | **have** | 5, part 11 | `CHROME_CONTROL_PLACES` limits the tool to the hosts you name. | with a list of places, no other host is read, opened or acted in |
-| `safe.actions` | Refuse or confirm risky actions such as a purchase | **build** | 6, part 8 | Labels such as Pay, Delete and Post would ask first. |  |
+| `safe.actions` | Refuse or confirm risky actions such as a purchase | **declined** | 6, part 8 | The owner's decision of 2027-01-02: the tool blocks no button of a site. The person's task is the yes, and each such action is reported. |  |
 | `safe.secrets` | Keep secrets out of output and logs | **have** | 4, part 15 | Every printed line goes through one mask; `key-to-env` moves a key without showing it. | no read prints it |
 | `safe.injection` | Mark page text as data, against prompt injection | **part** | 5, part 9 | Codes that a terminal obeys and letters that nobody sees are removed. The text itself still reaches the agent, which must treat it as data. | text that a terminal would obey, or that no person can see, is not printed |
 | `safe.pace` | Limit how fast and how often it acts on a site | **have** | 1, part 1 | A steady gap between actions on a listed site, shared by all sessions. | a listed site is warned about once a session, its actions keep a pace that all sessions share, and nothing is refused |

@@ -247,7 +247,7 @@ test("a tree Chrome has not updated is told by the tab's title, and no press, fi
   assert.equal(staleOf(['- [0] AXWindow "New Tab - Google Chrome"', '  - [22] AXWebArea "New Tab"', '    - [23] AXWebArea'].join("\n")), null);
   assert.equal(staleOf(['- [0] AXWindow "example.com/a - Google Chrome - Sam (Work)"', '  - [22] AXWebArea [actions=[showmenu]]'].join("\n")), null);   // a page with no title
   assert.deepEqual(staleOf(tree), { tab: "API access", page: "Home - Example Console" });
-  assert.match(src, /acts = \["press", "fill", "type", "key", "click", "key-to-env", "wait", "scroll", "collect", "signin"\]\.includes\(cmd\)/);
+  assert.match(src, /acts = \["press", "fill", "type", "key", "click", "key-to-env", "wait", "scroll", "collect", "signin", "attach", "download"\]\.includes\(cmd\)/);
   // a page whose title ticks (the lab's, every second) is read between two ticks: old only when a second read, a second later, holds the same page
   const tick = (tab, page) => staleOf([`- [0] AXWindow "lab t${tab} - Google Chrome"`, `  - [7] AXWebArea "lab t${page}"`].join("\n"));
   assert.equal(stillStale(tick(52, 51), tick(53, 53)), null);
@@ -367,7 +367,7 @@ test("a window is one session's: a second session is refused it until the first 
   assert.equal(typeof lock(dir, 4242, 0), "function");
   assert.match(src, /const hold = \(pid, wait\) => \{ free = lock\(CLAIMS, pid, wait\); if \(!free\) refuse/);   // one acting command at a time
   assert.match(src, /process\.on\("exit", leave\)/);
-  assert.match(src, /else if \(\["press", "fill", "type", "key", "click", "open", "close-tab", "scroll", "collect", "signin"\]\.includes\(cmd\)\) \{ hold\(t\.pid, 30\); taken\(\); \}/);
+  assert.match(src, /else if \(\["press", "fill", "type", "key", "click", "open", "close-tab", "scroll", "collect", "signin", "attach", "download"\]\.includes\(cmd\)\) \{ hold\(t\.pid, 30\); taken\(\); \}/);
   assert.ok(src.includes('const KEPT = session === "default" && !where ? state : state.replace(/\\.json$/, `${where}${session === "default" ? "" : `.${session}`}.json`);'));   // a kept window is a session's, in one browser
 });
 
@@ -809,6 +809,6 @@ test("the front guard puts the app back that was in front, follows the person to
   assert.deepEqual(run((t) => (t < 0.3 ? 10 : 50), { who: "the.browser" }).put, [], "the person's own browser of the same kind ran before: it may come forward");
   const src = readFileSync(new URL("./chrome-control.mjs", import.meta.url), "utf8");
   assert.ok(src.indexOf("guardFront(APP.bundle, before,") > 0 && src.indexOf("guardFront(APP.bundle, before,") < src.indexOf('cua("launch_app"'));
-  assert.match(src, /if \(cmd === "open" \|\| cmd === "close-tab" \|\| cmd === "signin" \|\| \(flags\.has\("--ui"\)[^\n]*guardFront\(t\.pid, before\);/);
+  assert.match(src, /if \(cmd === "open" \|\| cmd === "close-tab" \|\| cmd === "signin" \|\| cmd === "attach" \|\| cmd === "download" \|\| \(flags\.has\("--ui"\)[^\n]*guardFront\(t\.pid, before\);/);
   assert.ok(src.indexOf("guardFront(p.pid, before);") > 0 && src.indexOf("guardFront(p.pid, before);") < src.indexOf("const add = elementOf("), "`tab` is guarded before it presses New Tab");
 });

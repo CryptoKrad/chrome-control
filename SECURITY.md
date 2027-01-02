@@ -7,6 +7,9 @@ chrome-control acts inside your own signed-in Chrome profile, so treat it like a
 - It stops with exit 2 at a password, passkey or code prompt, and never fills, types or sends a key into a field whose label reads like a secret.
 - It does not print keys. Known key formats, tokens in an address, and a value that a label beside it calls a secret print as `[hidden key …]`, in every command and in run receipts. What a field labelled like a secret shows is hidden in any form, from 6 characters. A secret with no known format and no such label beside it is not recognised, and prints.
 - `key-to-env` writes a value into `.env` and prints only its length. It sets the file to mode 600, also when the file existed, and refuses when git does not ignore the file. It refuses a text with a single quote or a line break, which could add a line to the file or run in a shell.
+- `attach` gives no file to a page that holds keys: `.env`, a private key, a file under `~/.ssh` or `~/.aws`, or a text in which a known key stands. A secret of no known form is not recognised.
+- While macOS's file dialog is open, the names in it are not printed: they are your own files.
+- The tool presses whatever button is named, also Post, Buy or Delete. What it does is decided by you and by your agent's rules, and `CHROME_CONTROL_PLACES` limits where.
 - Run receipts hold text of the page. They are written with mode 600. Keep them and `.local/` out of git.
 - What it prints is the page's text. Don't paste a `read` of a private page into a public issue.
 - A picture (`shot`) is not masked. It is written with mode 600, and it can show a key.

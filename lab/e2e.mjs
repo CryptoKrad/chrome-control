@@ -1,5 +1,5 @@
 // lab/e2e.mjs — the tool end to end, in a browser of its own on a temp profile, behind whatever app is in front.
-// Needs macOS, the browser and cua-driver with its permissions. Run: node lab/e2e.mjs [--app chrome|brave] [--part page|sessions|places]
+// Needs macOS, the browser and cua-driver with its permissions. Run: node lab/e2e.mjs [--app chrome|brave] [--part page|sessions|places|files]
 // It serves lab/site on 127.0.0.1:8799 (CHROME_CONTROL_E2E_PORT names another), starts the browser with `launch`, runs every acting command and the lab steps
 // file against the lab pages, keeps a session's tab, checks that the front app never changed, quits the browser with `quit`, deletes the
 // profile, and writes the receipt docs/research/e2e-<date>-<app>.json. Passing it is what lets a row of the browser
@@ -14,7 +14,7 @@ import { APPS, VERSION } from "../chrome-control.mjs";
 
 const at = process.argv.indexOf("--app"), app = at >= 0 ? process.argv[at + 1] : "chrome";
 const pt = process.argv.indexOf("--part"), part = pt >= 0 ? process.argv[pt + 1] : "all";   // the parts do not depend on each other: run them side by side
-if (!["all", "page", "sessions", "places"].includes(part)) throw new Error("--part is one of: page, sessions, places");
+if (!["all", "page", "sessions", "places", "files"].includes(part)) throw new Error("--part is one of: page, sessions, places, files");
 const does = (p) => part === "all" || part === p;
 if (!APPS[app]) throw new Error(`--app is one of: ${Object.keys(APPS).join(", ")}`);
 const tool = new URL("../chrome-control.mjs", import.meta.url).pathname, steps = new URL("./steps/lab.json", import.meta.url).pathname;
@@ -138,6 +138,27 @@ try {
     step(`signin stops at ${what}`, cc(...sso), 2, `asks for ${what}`);
   }
   step("with a password page on show, nothing else is opened", cc("open", `${HOST}feed.html`), 2, "your password");
+  }
+  if (does("files")) {
+  const own = new URL("../", import.meta.url).pathname, out = path.join(home, "out/"), a = path.join(home, "first file.txt"), b = path.join(home, "b.txt"); writeFileSync(a, "hello one"); writeFileSync(b, "second");
+  const board = () => execFileSync("osascript", ["-l", "JavaScript", "-e", 'ObjC.import("AppKit"); const p = $.NSPasteboard.generalPasteboard.pasteboardItems, o = []; for (let i = 0; i < (p.isNil() ? 0 : p.count); i++) { const x = p.objectAtIndex(i), t = ObjC.deepUnwrap(x.types); o.push(t.map((k) => k + ":" + x.dataForType(k).length)); } JSON.stringify(o)'], { encoding: "utf8" }), had = board();   // kinds and lengths only
+  step("open the page for files", cc("open", `${URL_}files.html`), 0, 'button "Add media"');
+  step("a text box takes two files", cc("attach", "What is happening?", a, b), 0, '"the box got first file.txt 9, b.txt 6, trusted true"');
+  step("a field that takes no file says so", cc("attach", "Takes no files", b), 1, "may not take files");
+  assert.equal(board(), had); console.log("ok  the clipboard is as it was");
+  step("a button's file dialog gives one file", cc("attach", "Add media", `${own}package.json`), 0, '"the dialog got package.json ');
+  step("and two files", cc("attach", "Add several", `${own}README.md`, `${own}SECURITY.md`), 0, "SECURITY.md ");
+  step("a page for one file does not get two", cc("attach", "Add media", `${own}README.md`, `${own}SECURITY.md`), 1, "one file at a time");
+  step("a kind that the page does not take", cc("attach", "Add picture", `${own}package.json`), 1, "the dialog was cancelled");
+  step("no dialog is left behind", cc("attach", "--cancel"), 0, "no file dialog is open");
+  step("an open dialog prints no file name", cc("press", "Add media", "button"), 0, "a file dialog is open");
+  step("it is closed again", cc("attach", "--cancel"), 0, "the file dialog was cancelled");
+  step("download into a folder", cc("download", "Get the report", out, "link"), 0, "(32 bytes, from 127.0.0.1)");
+  step("a slow one, under a name", cc("download", "Get the slow report", `${out}slow-renamed.csv`, "link"), 0, "(32 bytes");
+  step("one that the page made itself", cc("download", "Get a made file", out, "link"), 0, "made.txt (9 bytes");
+  step("never over another file", cc("download", "Get the report", `${out}report.csv`, "link"), 1, "there already");
+  step("keys still work after downloads", cc("type", "Takes no files", "typed"), 0, '= "typed"');
+  step("a whole job: take a report, write, attach it, post, check", cc("run", new URL("./steps/post.json", import.meta.url).pathname, "--var", `site=${URL_}`, "--var", `folder=${home}/job/`, "--var", "text=Clicks of the week"), 0, 'posted "Clicks of the week" with 1 files');
   }
   step("doctor", cc("doctor"), 0, "keys: `type`, `key` and a background `open` work");
   console.log(`the browser came forward in: ${forward.map((f) => `${f.name} (${f.ms} ms)`).join("; ") || "no step"}`);

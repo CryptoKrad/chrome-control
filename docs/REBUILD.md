@@ -14,6 +14,7 @@ A real browser, with the person's own sign-ins, is the best place for an agent t
 | `secrets.mjs` | The mask that every printed line goes through. |
 | `sites.mjs`, `sites.json` | What the big sites say about automation, and the time between two actions there. |
 | `approvals.mjs`, `signin.mjs` | What the person allowed, and the rules of an SSO sign-in. |
+| `files.mjs` | A file into a page, by a paste or through the file dialog, and a download out of it. |
 | `machine.mjs` | A fake machine (driver, process list, front app) so that tests run whole commands with no browser. |
 | `pages.mjs` | Makes up pages, hostile ones too, for tests that hold a rule on thousands of them. |
 | `lab/` | Pages that behave badly on purpose, the end-to-end run, the benchmark, and `proofs.py`, which removes each rule in turn and expects a test to fail. |
@@ -36,12 +37,14 @@ Each step is of use alone. Do not start the next one before the lab proves the p
 9. **Steps files.** Check the whole file first. Stop at the first step that fails and name it.
 10. **Places and approvals.** Limits by host, notices, pace, SSO.
 11. **Feeds and pictures.** Scroll, collect, shot.
+12. **Files.** Paste into a text box by the browser's own Apple Event "paste selection". The driver refuses every element inside the file dialog, so work that one through Accessibility directly, and know a row by its path, not by its name.
 
 ## Rules that cost a bug to learn
 
 - **A read makes older element numbers stale.** Start the action first, read after it. When the driver says "stale", nothing was done, so name the element again and send it. After any other answer, never send an action twice.
 - **Ask the driver to skip its drawn cursor** (`--no-overlay`). It costs 1.4 s for each action. But that same part put the front app back, so you must then do that yourself.
 - **Start your own browsers with `--force-renderer-accessibility`.** The driver asks a browser for its page tree once. If the browser was not ready, the tree stays empty for good.
+- **A bubble of Chrome is a window too.** After a download one stays up, and then the driver refuses every key. In your own browsers, switch it off before the start. In any browser, a real window's title ends in the browser's name.
 - **A closed pop-up stays in the window list** with its title. Count only windows on the screen when there are any.
 - **An element out of sight is reported at the window's edge.** To know whether a page scrolled, compare all positions. Turn the wheel at the middle of the window, not of the page.
 - **Read the driver's tree in its own order**, element by element. A search for a text finds the end of another one, and then a button is missing.

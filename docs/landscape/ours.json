@@ -69,12 +69,14 @@
   "proof": "scroll brings new lines"
  },
  "act.upload": {
-  "status": "build",
-  "note": "The file dialog belongs to another process. It needs its own measurement, and a refusal of files that look like credentials."
+  "status": "have",
+  "note": "`attach`: a paste into a text box, or the file dialog behind the app in front. Files that hold keys are refused.",
+  "proof": "attach gives a text box a pasted file, and a button its file through the dialog"
  },
  "act.download": {
-  "status": "build",
-  "note": "Pressing a download link works. Naming the folder and waiting for the file do not exist."
+  "status": "have",
+  "note": "`download`: waits for the whole file, and never writes over another one.",
+  "proof": "download waits for the whole file and puts it where it was asked, never over another"
  },
  "act.dialog": {
   "status": "part",
@@ -169,8 +171,8 @@
   "proof": "with a list of places, no other host is read, opened or acted in"
  },
  "safe.actions": {
-  "status": "build",
-  "note": "Labels such as Pay, Delete and Post would ask first."
+  "status": "declined",
+  "note": "The owner's decision of 2027-01-02: the tool blocks no button of a site. The person's task is the yes, and each such action is reported."
  },
  "safe.secrets": {
   "status": "have",
