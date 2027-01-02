@@ -136,7 +136,7 @@ test("command paths, run whole: download waits for the whole file and puts it wh
 test("command paths, run whole: a file that came from another site, or two that name none, are left where they are, and the command ends", async (t) => {
   for (const [files, from] of [[["film.mkv"], '["https://other.example/film.mkv"]'], [["a.txt", "b.txt"], "[]"]]) {
     const m = desk(t, { reacts: false }), driver = readFileSync(path.join(m.bin, "cua-driver"), "utf8"), dir = path.join(m.home, "Downloads"); mkdirSync(dir, { recursive: true });
-    m.sh("xattr", "echo 5b5d"); m.sh("plutil", `echo '${from}'`);
+    m.sh("xattr", "echo 5b5d"); m.sh("plutil", `cat > /dev/null; echo '${from}'`);   // it reads what it is given, like the real one: on Linux the tool met a broken pipe (seen 2027-01-02)
     writeFileSync(path.join(m.bin, "cua-driver"), driver.replace("PATH=/usr/bin:/bin\n", `PATH=/usr/bin:/bin\n[ "$2" = click ] && { ${files.map((f) => `printf ab > "${dir}/${f}"`).join("; ")}; }\n`), { mode: 0o755 });
     const r = m.run(["download", "Get the report", "out/", ...B]); assert.equal(r.code, 1, r.out); assert.match(r.out, /was left in/); assert.deepEqual(readdirSync(dir).sort(), files);
   }
