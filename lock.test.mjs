@@ -60,6 +60,13 @@ test("a lock is given back also while another command holds its name aside, and 
 /** Runs `during` with one function of node:fs replaced, for the module under test too: it puts another command's step at an exact moment. */
 const withFs = (name, make, during) => { const real = fs[name]; fs[name] = make(real); syncBuiltinESMExports(); try { return during(); } finally { fs[name] = real; syncBuiltinESMExports(); } };
 
+test("a command that writes its name at the same moment never writes over another's (proof missed 2027-01-02)", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "cc-lock-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const d = path.join(dir, "a.lock"), other = String(process.ppid); mkdirSync(d); utimesSync(d, 1, 1);   // its maker died before it wrote its name, and two commands saw that
+  const got = withFs("statSync", (real) => (f, ...o) => { const x = real(f, ...o); if (f === d && !existsSync(path.join(d, "pid"))) writeFileSync(path.join(d, "pid"), other); return x; }, () => lock(dir, "a", 0));
+  assert.equal(got, null, "the other was first"); assert.equal(readFileSync(path.join(d, "pid"), "utf8"), other, "and its name stands");
+});
+
 test("a release ends well when another command was just writing into the lock's folder (seen 2026-12-29)", (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "cc-lock-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const free = lock(dir, "a", 0); let failed = 0;

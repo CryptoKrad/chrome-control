@@ -1,36 +1,36 @@
 {
- "date": "2026-12-31",
- "app": "chrome",
- "browser": "Google Chrome 159.0.8154.113",
+ "date": "2027-01-02",
+ "app": "brave",
+ "browser": "Brave Browser 158.1.100.62",
  "driver": "cua-driver 0.24.0",
  "tool": "chrome-control 0.6.0",
  "forward": [
   {
    "name": "launch stays behind the front app",
-   "ms": 48
+   "ms": 92
   },
   {
    "name": "open in the background",
-   "ms": 58
+   "ms": 79
   },
   {
    "name": "open again, now that the address bar has history to offer",
-   "ms": 137
+   "ms": 50
   },
   {
    "name": "open the fields page",
-   "ms": 186
+   "ms": 62
   },
   {
    "name": "open the async page",
-   "ms": 105
+   "ms": 152
   },
   {
    "name": "run runs the lab steps file in order",
-   "ms": 173
+   "ms": 91
   }
  ],
- "commit": "3d595b6",
+ "commit": "64ae204",
  "passed": [
   "launch stays behind the front app",
   "read prints short lines",

@@ -2,7 +2,7 @@
 """Removal proofs: each guard of chrome-control.mjs is taken out in turn and `node --test` must fail.
 Run from the repo root: python3 lab/proofs.py [word ...]. Each proof runs on a copy of the files in a temp folder, several at
 once, so the checkout is never edited and a proof never sees another proof's change."""
-import os, re, signal, subprocess, sys, tempfile, threading
+import contextlib, os, re, signal, subprocess, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -278,10 +278,10 @@ MUTATIONS = [
     ("a target that is there is known only after the press", "if (!b.endsWith(\"/\") && existsSync(path.resolve(b)) && !statSync(path.resolve(b)).isDirectory()) refuse(", "if (false) refuse("),
 ]
 
-SLOW = "/run whole|real terminal|one process at a time/"; MANY = {"property.test.mjs", "chaos.test.mjs"}
+SLOW = "/run whole|real terminal|one process at a time/"; MANY = {"property.test.mjs", "chaos.test.mjs"}; LONG = "whatever the driver does"   # minutes of whole commands: last, and by itself
 TESTS = sorted(f for f in FILES if f.endswith(".test.mjs"))
 # the fastest first, for the first test that fails is enough: single rules, then thousands of made-up pages, then whole commands
-STAGES = [[f"--test-skip-pattern={SLOW}", *(f for f in TESTS if f not in MANY)], [f"--test-skip-pattern={SLOW}", *sorted(MANY)], [f"--test-name-pattern={SLOW}"]]
+STAGES = [[f"--test-skip-pattern={SLOW}", *(f for f in TESTS if f not in MANY)], [f"--test-skip-pattern={SLOW}", *sorted(MANY)], [f"--test-name-pattern={SLOW}", f"--test-skip-pattern=/{LONG}/"], [f"--test-name-pattern=/{LONG}/", "chaos.test.mjs"]]
 WHOLE = threading.Semaphore(3)   # whole commands wait for a (made-up) driver, with time limits: too many at once and they fail by themselves
 
 def proof(m):
@@ -302,23 +302,30 @@ def fails(file, old, new, test=None):
             open(os.path.join(d, f), "w").write(source[f].replace(old, new) if f == file else source[f])
         for folder in ("docs", "lab", "skills", "REVIEW.md"):   # read by tests, never written
             os.symlink(os.path.join(ROOT, folder), os.path.join(d, folder))
-        def run(only):
+        def alone(test):
+            if test.startswith("exit "):
+                return STAGES[0]
+            return [test] if test.endswith(".mjs") else ["--test-name-pattern=^" + re.sub(r"([.*+?^${}()|\[\]\\/])", r"\\\1", test) + "$"]
+        def run(only, sure=False):
             p = subprocess.Popen(["node", "--test", "--test-reporter=tap", *only], cwd=d, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
             for line in p.stdout:
                 if line.lstrip().startswith("not ok"):
-                    os.killpg(p.pid, signal.SIGTERM); p.wait()
-                    return re.sub(r"\\(.)", r"\1", re.sub(r"^\s*not ok \d+ - ", "", line).strip())
-            return f"exit {p.returncode}" if p.wait() else None
-        if test:   # a file that does not even load is named by its path: then the whole stage
-            if test.endswith(".mjs") or test.startswith("exit "):
-                return run(STAGES[0])
+                    by = re.sub(r"\\(.)", r"\1", re.sub(r"^\s*not ok \d+ - ", "", line).strip())
+                    # It has to fail again by itself. One test ran out of time beside the others, and so "caught" 30 rules
+                    # that it has nothing to do with (seen 2027-01-02).
+                    if not sure or run(alone(by)):
+                        with contextlib.suppress(ProcessLookupError, PermissionError):   # it ended meanwhile; macOS says "not permitted" then
+                            os.killpg(p.pid, signal.SIGTERM)
+                        p.stdout.close(); p.wait()
+                        return by
+            return f"exit {p.returncode}" if p.wait() and not sure else None
+        if test:
             with WHOLE:
-                return run(["--test-name-pattern=^" + re.sub(r"([.*+?^${}()|\[\]\\/])", r"\\\1", test) + "$"])
-        for stage in STAGES[:2]:
-            by = run(stage)
+                return run(alone(test))
+        for n, stage in enumerate(STAGES):
+            with (WHOLE if n > 1 else contextlib.nullcontext()):
+                by = run(stage, sure=True)
             if by: return by
-        with WHOLE:
-            return run(STAGES[2])
 
 only = [w for w in sys.argv[1:] if w != "--check"]   # words: run the proofs whose name holds one of them
 none = [w for w in only if not any(w in m[0] for m in MUTATIONS)]

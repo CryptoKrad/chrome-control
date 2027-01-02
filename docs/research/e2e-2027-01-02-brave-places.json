@@ -1,40 +1,40 @@
 {
- "date": "2026-12-31",
- "app": "chrome",
- "browser": "Google Chrome 159.0.8154.113",
+ "date": "2027-01-02",
+ "app": "brave",
+ "browser": "Brave Browser 158.1.100.62",
  "driver": "cua-driver 0.24.0",
  "tool": "chrome-control 0.6.0",
  "forward": [
   {
    "name": "launch stays behind the front app",
-   "ms": 50
+   "ms": 95
   },
   {
    "name": "open a feed",
-   "ms": 45
+   "ms": 163
   },
   {
    "name": "open a page that writes an address bar into its texts",
-   "ms": 42
+   "ms": 84
   },
   {
    "name": "open the lab's sign-in page",
-   "ms": 85
+   "ms": 47
   },
   {
    "name": "open it with a small window for the provider",
-   "ms": 42
+   "ms": 43
   },
   {
    "name": "open it for a permission to give",
-   "ms": 46
+   "ms": 72
   },
   {
    "name": "open it for a password",
-   "ms": 41
+   "ms": 91
   }
  ],
- "commit": "a743c75",
+ "commit": "64ae204",
  "passed": [
   "launch stays behind the front app",
   "open a feed",

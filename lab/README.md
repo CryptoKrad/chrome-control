@@ -19,7 +19,7 @@ What the measurements in [docs/research/background-2026-11-14.md](../docs/resear
 | `site/async.html`, `feed.html`, `signin.html`, `provider.html` | Late answers, a feed that loads as it scrolls, and a shop with a stand-in identity provider. |
 | `steps/lab.json` | The lab page as a steps file, for `run`. |
 | `site/fields.html` | The cases of the 2026-12-08 readings: a long paragraph with a quote, a help paragraph that names Touch ID, a password field that holds a value, a page dialog with a Close button. |
-| `proofs.py` | Takes each guard out of `chrome-control.mjs` in turn, on a temp copy, several at once. `node --test` must fail every time. |
+| `proofs.py` | Takes each guard out of `chrome-control.mjs` in turn, on a temp copy, several at once. `node --test` must fail every time, and the test that failed must fail again by itself, and pass with the guard in place. |
 
 ```sh
 python3 -m http.server 8765 --bind 127.0.0.1 --directory lab/site &   # launch.mjs opens this address

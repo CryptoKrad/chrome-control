@@ -1,5 +1,5 @@
 {
- "date": "2026-12-31",
+ "date": "2027-01-02",
  "app": "brave",
  "browser": "Brave Browser 158.1.100.62",
  "driver": "cua-driver 0.24.0",
@@ -7,14 +7,14 @@
  "forward": [
   {
    "name": "launch stays behind the front app",
-   "ms": 44
+   "ms": 64
   },
   {
    "name": "session t keeps a tab of its own and loads the page there",
-   "ms": 58
+   "ms": 147
   }
  ],
- "commit": "3d595b6",
+ "commit": "64ae204",
  "passed": [
   "launch stays behind the front app",
   "session a keeps the window",

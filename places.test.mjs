@@ -95,6 +95,7 @@ test("sign-in: the provider's page is told by the browser's address bar, and one
   assert.equal(startOf(b(1, "Sign in with Microsoft"), "google"), null);
   const list = [b(1, "Jo joann@example.com", "Link"), b(2, "Ann ann@example.com", "Link"), b(3, "Ann ann@example.com.example", "Link"), b(4, "Use another account", "Link")].join("\n");
   assert.equal(accountOf(list, "ann@example.com"), 2); assert.equal(accountOf(list, "Ann@Example.com.example"), 3); assert.equal(accountOf(list, "nn@example.com"), null);
+  const far = "@example.xn--p1ai"; assert.equal(accountOf(b(1, `Ann ann${far}`, "Link"), `ann${far}`), 1); assert.equal(accountOf(b(1, `Jo joann${far}`, "Link"), `ann${far}`), null, "an address that the rule for a second address does not know (proof missed 2027-01-02)");
 });
 
 test("sign-in: what only the owner has or may give stops it", () => {

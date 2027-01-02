@@ -1,5 +1,5 @@
 {
- "date": "2026-12-31",
+ "date": "2027-01-02",
  "app": "chrome",
  "browser": "Google Chrome 159.0.8154.113",
  "driver": "cua-driver 0.24.0",
@@ -7,10 +7,10 @@
  "forward": [
   {
    "name": "launch stays behind the front app",
-   "ms": 63
+   "ms": 79
   }
  ],
- "commit": "3d595b6",
+ "commit": "64ae204",
  "passed": [
   "launch stays behind the front app",
   "session a keeps the window",
