@@ -1,0 +1,44 @@
+{
+ "date": "2027-01-02",
+ "app": "chrome",
+ "browser": "Google Chrome 159.0.8154.113",
+ "driver": "cua-driver 0.24.0",
+ "tool": "chrome-control 0.6.0",
+ "forward": [
+  {
+   "name": "launch stays behind the front app",
+   "ms": 41
+  },
+  {
+   "name": "open the page for files",
+   "ms": 47
+  },
+  {
+   "name": "a whole job: take a report, write, attach it, post, check",
+   "ms": 43
+  }
+ ],
+ "commit": "64ae204",
+ "passed": [
+  "launch stays behind the front app",
+  "open the page for files",
+  "a text box takes two files",
+  "a field that takes no file says so",
+  "a button's file dialog gives one file",
+  "and two files",
+  "a page for one file does not get two",
+  "a kind that the page does not take",
+  "no dialog is left behind",
+  "an open dialog prints no file name",
+  "it is closed again",
+  "download into a folder",
+  "a slow one, under a name",
+  "one that the page made itself",
+  "never over another file",
+  "keys still work after downloads",
+  "a whole job: take a report, write, attach it, post, check",
+  "doctor",
+  "stop ends the tool's own driver",
+  "quit ends the tool's own browser"
+ ]
+}

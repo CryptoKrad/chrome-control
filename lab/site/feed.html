@@ -1,0 +1,9 @@
+<!doctype html><title>lab feed</title><h1>Lab feed</h1><div id="list"></div><p id="end"></p>
+<style>article{height:180px;border-bottom:1px solid #ccc}</style>
+<script>
+// a feed that loads eight more posts when its end comes near, five times, and repeats its first post as an advert
+let n = 0; const list = document.getElementById("list");
+const more = () => { for (let i = 0; i < 8; i++) { const a = document.createElement("article"); n += 1; a.innerHTML = `<h2>Post ${n}</h2><p>Text of post ${n} by ${["ann", "bob", "cy"][n % 3]}</p>`; list.append(a); } if (n >= 40) document.getElementById("end").textContent = "No more posts"; };
+more(); let busy = false;
+addEventListener("scroll", () => { if (busy || n >= 40 || innerHeight + scrollY < document.body.scrollHeight - 300) return; busy = true; setTimeout(() => { more(); busy = false; }, 250); });
+</script>

@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>lab async</title>
+<h1>Lab async</h1>
+<p>A page whose controls answer late, for the settle step: with a sign, with no sign, never, and by a slow page.</p>
+<button id="saying">Save with a sign</button> <p id="a">sign none</p>
+<button id="silent">Save in silence</button> <p id="b">silence none</p>
+<button id="spin">Save with a spinner</button> <div id="c">spinner none</div>
+<button id="dead">Does nothing</button>
+<a href="/slow/1500/two.html">Slow page</a>
+<script>
+const $ = (id) => document.getElementById(id), later = (ms, f) => setTimeout(f, ms);
+$("saying").addEventListener("click", () => { $("a").textContent = "Saving…"; later(1200, () => { $("a").textContent = "sign saved"; }); });
+$("silent").addEventListener("click", () => later(700, () => { $("b").textContent = "silence saved"; }));
+$("spin").addEventListener("click", () => { $("c").innerHTML = '<div role="progressbar" aria-label="Working">…</div>'; later(1000, () => { $("c").textContent = "spinner saved"; }); });
+</script>

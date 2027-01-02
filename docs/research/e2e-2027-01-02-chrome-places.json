@@ -1,0 +1,69 @@
+{
+ "date": "2027-01-02",
+ "app": "chrome",
+ "browser": "Google Chrome 159.0.8154.113",
+ "driver": "cua-driver 0.24.0",
+ "tool": "chrome-control 0.6.0",
+ "forward": [
+  {
+   "name": "launch stays behind the front app",
+   "ms": 90
+  },
+  {
+   "name": "open a feed",
+   "ms": 43
+  },
+  {
+   "name": "open a page that writes an address bar into its texts",
+   "ms": 206
+  },
+  {
+   "name": "open the lab's sign-in page",
+   "ms": 45
+  },
+  {
+   "name": "open it with a small window for the provider",
+   "ms": 46
+  },
+  {
+   "name": "signin works through the small window",
+   "ms": 64
+  },
+  {
+   "name": "open it for a permission to give",
+   "ms": 67
+  },
+  {
+   "name": "open it for a password",
+   "ms": 65
+  }
+ ],
+ "commit": "64ae204",
+ "passed": [
+  "launch stays behind the front app",
+  "open a feed",
+  "scroll brings new lines",
+  "collect goes to the end of the feed",
+  "shot writes a picture",
+  "open a page that writes an address bar into its texts",
+  "such a page is still held to its own host",
+  "a button that is only a text is not there",
+  "the page behind the texts still works",
+  "a sign-in needs an approval",
+  "open the lab's sign-in page",
+  "signin picks the one exact account",
+  "the site knows the account",
+  "open it with a small window for the provider",
+  "signin works through the small window",
+  "the window is still found when the small one has closed",
+  "a page at another host is refused",
+  "open it for a permission to give",
+  "signin stops at a permission to give",
+  "open it for a password",
+  "signin stops at a password",
+  "with a password page on show, nothing else is opened",
+  "doctor",
+  "stop ends the tool's own driver",
+  "quit ends the tool's own browser"
+ ]
+}

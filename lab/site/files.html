@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Files</title><h1>Files</h1>
+<p>What the page received, by both ways in, and what it hands out.</p>
+<div id="box" contenteditable role="textbox" aria-multiline="true" aria-label="What is happening?" style="border:1px solid;min-height:3em"></div>
+<input type="text" aria-label="Takes no files">
+<button id="one">Add media</button> <button id="many">Add several</button> <button id="pic">Add picture</button> <button id="none">Opens nothing</button>
+<input type="file" id="f1" hidden><input type="file" id="f2" hidden multiple><input type="file" id="f3" hidden accept="image/png">
+<p role="status" id="got">no file yet</p>
+<button id="post">Post</button><p role="status" id="sent">nothing posted</p>
+<p><a href="report.csv" download>Get the report</a> <a href="/drip/1500/report.csv" download="slow.csv">Get the slow report</a> <a id="made" download="made.txt">Get a made file</a> <a href="#x">Gives no file</a></p>
+<script>
+const $ = (id) => document.getElementById(id); let have = [];
+const took = async (how, files, trusted) => { have = [...files]; const t = await Promise.all(have.map(async (f) => `${f.name} ${(await f.text()).length}`)); $("got").textContent = `${how} got ${t.join(", ")}, trusted ${trusted}`; };
+$("box").onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); took("the box", e.clipboardData.files, e.isTrusted); } };
+[["one", "f1"], ["many", "f2"], ["pic", "f3"]].forEach(([b, i]) => { $(b).onclick = () => $(i).click(); $(i).onchange = (e) => took("the dialog", e.target.files, e.isTrusted); });
+$("post").onclick = () => { $("sent").textContent = `posted "${$("box").innerText.trim()}" with ${have.length} files`; };
+$("made").href = URL.createObjectURL(new Blob(["made here"]));
+</script></html>

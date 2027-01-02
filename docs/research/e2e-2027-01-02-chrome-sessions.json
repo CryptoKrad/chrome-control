@@ -1,0 +1,29 @@
+{
+ "date": "2027-01-02",
+ "app": "chrome",
+ "browser": "Google Chrome 159.0.8154.113",
+ "driver": "cua-driver 0.24.0",
+ "tool": "chrome-control 0.6.0",
+ "forward": [
+  {
+   "name": "launch stays behind the front app",
+   "ms": 79
+  }
+ ],
+ "commit": "64ae204",
+ "passed": [
+  "launch stays behind the front app",
+  "session a keeps the window",
+  "session b is refused it",
+  "session a lets go",
+  "browsers lists the tool's own browser",
+  "session t keeps a tab of its own and loads the page there",
+  "a command works in the session's tab",
+  "the next command puts the session's tab back on show",
+  "wait polls in the session's tab",
+  "close-tab closes the session's tab and shows the earlier one",
+  "doctor",
+  "stop ends the tool's own driver",
+  "quit ends the tool's own browser"
+ ]
+}

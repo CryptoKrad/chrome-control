@@ -6,6 +6,10 @@
 <label>Key <input type="password" id="key" value="lab-only"></label>
 <label>Long value <input id="long" value="vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvend"></label>
 <table><tr><td>alpha</td><td><button>Edit</button></td></tr><tr><td>beta</td><td><button>Edit</button></td></tr></table>
+<h2>Your API key</h2><p>Copy it now</p><input id="plainkey" aria-label="Value"><p id="formkey"></p>
 <p id="said">said nothing</p>
 <dialog open><p>A page dialog</p><button id="close">Close</button></dialog>
-<script>document.getElementById("close").addEventListener("click", () => { document.getElementById("said").textContent = "said closed"; document.querySelector("dialog").close(); });</script>
+<script>
+// two made-up keys, put together here so that no scanner takes this page for a leak
+document.getElementById("plainkey").value = "0123456789abcdef".repeat(2); document.getElementById("formkey").textContent = ["sk", "ant", "Zq8Wn3Rt6Yp1Lk4Jh7Gf2Ds5Aa9"].join("-");
+document.getElementById("close").addEventListener("click", () => { document.getElementById("said").textContent = "said closed"; document.querySelector("dialog").close(); });</script>

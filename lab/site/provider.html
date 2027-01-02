@@ -1,0 +1,11 @@
+<!doctype html><title>Sign in - Lab ID</title><h1 id="h">Choose an account</h1><div id="b"></div>
+<script>
+// a stand-in for an identity provider: it lists accounts, and `ask` names what it wants after one is picked
+const q = new URLSearchParams(location.search), b = document.getElementById("b"), h = document.getElementById("h");
+const done = (who) => { const u = `http://localhost:${location.port}/signin.html?as=${encodeURIComponent(who)}`; if (q.get("popup")) { opener.location = u; close(); } else location = u; };
+const pick = (who) => { b.textContent = "";
+  if (q.get("ask") === "password") { h.textContent = "Enter your password"; b.innerHTML = '<label>Password <input type="password"></label>'; }
+  else if (q.get("ask") === "consent") { h.textContent = "Lab shop wants access to your Lab ID account"; b.innerHTML = "<button>Allow</button>"; }
+  else setTimeout(() => done(who), 300); };
+for (const who of ["joann@lab.example", "ann@lab.example", "ann@lab.example.org"]) { const x = document.createElement("button"); x.textContent = who.split("@")[0] + " " + who; x.onclick = () => pick(who); b.append(x); }
+</script>

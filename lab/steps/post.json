@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "post",
+  "about": "One whole job: take a report out of a page, write a post, give the report to it, press Post, and check what the site says.",
+  "vars": { "site": "http://127\\.0\\.0\\.1:\\d+/", "folder": "/[^\\n]+/", "text": "[^\\n]{1,280}" },
+  "steps": [
+    { "id": "open", "do": ["open", "{site}files.html"] },
+    { "id": "take", "do": ["download", "Get the report", "{folder}numbers.csv", "link"] },
+    { "id": "write", "do": ["type", "What is happening?", "{text}"] },
+    { "id": "attach", "do": ["attach", "What is happening?", "{folder}numbers.csv"] },
+    { "id": "attached", "do": ["assert", "numbers.csv 32"] },
+    { "id": "post", "do": ["press", "Post", "button"] },
+    { "id": "posted", "do": ["wait", "with 1 files", "10"] }
+  ]
+}

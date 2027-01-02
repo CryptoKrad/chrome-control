@@ -1,5 +1,20 @@
+# secrets
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+credentials*.json
+# what the tool keeps for itself: kept windows, receipts, captures
 .local/
+receipts/
+captures/
+*.har
+*.trace
+# a browser profile holds sign-ins
+browsers/
+*-profile/
 node_modules/
 .DS_Store
 lab/*.json
